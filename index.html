@@ -564,6 +564,15 @@
   function materialName(id){ const m = refData.materials.find(x => x.id === id); return m ? m.name : '—'; }
   function fmtDate(iso){
     if(!iso) return '—';
+    // Plain "date" columns (entry_date, payment_date, …) come back from
+    // Postgres as a bare 'YYYY-MM-DD' with no time component. Handing
+    // that straight to `new Date(...)` parses it as UTC midnight, which
+    // then prints as a fabricated local time (e.g. "05:00" in Pakistan,
+    // UTC+5) — a date is shown as a date only, never with a made-up time.
+    if(typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(iso)){
+      const [y,m,d] = iso.split('-').map(Number);
+      return new Date(y, m-1, d).toLocaleDateString('en-GB', {day:'2-digit', month:'short'});
+    }
     const d = new Date(iso);
     return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short'}) + ' ' + d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
   }
@@ -585,7 +594,7 @@
     el.innerHTML = '<div class="loading">Loading…</div>';
 
     const [{ data: posted, error: e1 }, { count: pendingCount, error: e2 }, { data: flags, error: e3 }, { data: intake, error: e4 }, { data: recountPending, error: e5 }] = await Promise.all([
-      sb.from('grn').select('*').eq('status','posted').is('voided_at', null).order('posted_at', { ascending:false }),
+      sb.from('grn').select('*').eq('status','posted').is('voided_at', null).order('entry_date', { ascending:false }).order('posted_at', { ascending:false }),
       sb.from('grn').select('*', { count:'exact', head:true }).eq('status','submitted').is('voided_at', null),
       sb.from('variance_flags').select('grn_id, status'),
       sb.from('grn').select('created_at').eq('status','intake').is('voided_at', null),
@@ -611,7 +620,7 @@
           return `
             <div class="list-item">
               <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
-              <div class="meta">${g.receiving_book_ref || 'no bill no'} · posted ${fmtDate(g.posted_at)} ${flagCount ? ' · '+flagCount+' variance flag(s)' : ' · clean'}${g.grn_type==='stock' ? (g.shopify_synced ? ' · synced to Shopify' : ' · not yet synced') : ''}</div>
+              <div class="meta">${g.receiving_book_ref || 'no bill no'} · received ${fmtDate(g.entry_date)} ${flagCount ? ' · '+flagCount+' variance flag(s)' : ' · clean'}${g.grn_type==='stock' ? (g.shopify_synced ? ' · synced to Shopify' : ' · not yet synced') : ''}</div>
             </div>`;
         }).join('')}
       </div>
@@ -2612,7 +2621,7 @@
     const resultsEl = document.getElementById('lookupResults');
     resultsEl.innerHTML = '<div class="loading">Searching…</div>';
 
-    let query = sb.from('grn').select('*').eq('status','posted').eq('grn_type','stock').is('voided_at', null).order('posted_at', { ascending:false }).limit(25);
+    let query = sb.from('grn').select('*').eq('status','posted').eq('grn_type','stock').is('voided_at', null).order('entry_date', { ascending:false }).order('posted_at', { ascending:false }).limit(25);
     if(vendorId) query = query.eq('vendor_id', vendorId);
     if(billNo) query = query.ilike('receiving_book_ref', '%'+billNo+'%');
 
@@ -2623,7 +2632,7 @@
     resultsEl.innerHTML = data.map(g => `
       <div class="list-item" style="cursor:pointer;" onclick="openDeliveryLookupDetail('${g.id}')">
         <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge stock">${g.recount_status}</span></div>
-        <div class="meta">${g.receiving_book_ref||'no bill no'} · posted ${fmtDate(g.posted_at)}</div>
+        <div class="meta">${g.receiving_book_ref||'no bill no'} · received ${fmtDate(g.entry_date)}</div>
       </div>
     `).join('');
   }
