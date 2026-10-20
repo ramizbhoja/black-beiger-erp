@@ -262,11 +262,12 @@
     if(!grnId) return;
     showInfoModal('Loading…', '<div class="loading">Loading…</div>');
 
-    const [{ data: grn, error: eGrn }, { data: approvals }, { data: recvLines }, { data: countedLines }] = await Promise.all([
+    const [{ data: grn, error: eGrn }, { data: approvals }, { data: recvLines }, { data: countedLines }, { data: grnFlags }] = await Promise.all([
       sb.from('grn').select('*').eq('id', grnId).single(),
       sb.from('grn_approvals').select('*').eq('grn_id', grnId).order('acted_at', { ascending:true }),
       sb.from('grn_receiving_lines').select('base_item_code, quantity').eq('grn_id', grnId),
       sb.from('grn_counted_lines').select('material_id, counted_quantity').eq('grn_id', grnId),
+      sb.from('variance_flags').select('*').eq('grn_id', grnId).order('flagged_at', { ascending:false }),
     ]);
     if(eGrn){ showInfoModal('Error', `<div class="empty">${eGrn.message}</div>`); return; }
 
@@ -278,9 +279,23 @@
         : `<img src="${signed.signedUrl}" style="width:100%; max-height:280px; object-fit:contain; border-radius:8px; border:1.5px solid var(--bb-line); margin-bottom:12px; background:#000;">`;
     }
 
+    // These three tables only ever have 2–3 narrow columns, so they're
+    // rendered plain (no .table-scroll wrapper) — that wrapper forces a
+    // 520px min-width meant for wide, many-column tables, which on a
+    // narrow 2-column table just stretches a big gap between the
+    // columns and forces pointless side-scrolling inside the modal.
     const approvalsHtml = (approvals||[]).length
-      ? `<div class="table-scroll"><table><tr><th>Step</th><th>By</th><th>When</th></tr>${approvals.map(a=>`<tr><td>${a.step_number}</td><td>${userName(a.approver_user_id)}</td><td>${fmtDate(a.acted_at)}</td></tr>`).join('')}</table></div>`
+      ? `<table style="width:100%;"><tr><th>Step</th><th>By</th><th>When</th></tr>${approvals.map(a=>`<tr><td>${a.step_number}</td><td>${userName(a.approver_user_id)}</td><td>${fmtDate(a.acted_at)}</td></tr>`).join('')}</table>`
       : '<div class="empty">No approval records.</div>';
+
+    const recvTotal = (recvLines||[]).reduce((s,l) => s + Number(l.quantity), 0);
+    const recvHtml = (recvLines||[]).length ? `
+      <h4>Receiving Book</h4>
+      <table style="width:100%;">
+        <tr><th>Code</th><th>Qty</th></tr>
+        ${recvLines.map(l=>`<tr><td>${l.base_item_code}</td><td>${l.quantity}</td></tr>`).join('')}
+        <tr style="font-weight:700;"><td>Total</td><td>${recvTotal}</td></tr>
+      </table>` : '';
 
     const countedTotals = {};
     (countedLines||[]).forEach(l => {
@@ -288,14 +303,36 @@
       const label = mat ? mat.sku : l.material_id;
       countedTotals[label] = (countedTotals[label]||0) + Number(l.counted_quantity);
     });
+    const countedTotal = Object.values(countedTotals).reduce((s,v) => s+v, 0);
+    const countedHtml = Object.keys(countedTotals).length ? `
+      <h4>Physical Recount</h4>
+      <table style="width:100%;">
+        <tr><th>SKU</th><th>Qty</th></tr>
+        ${Object.entries(countedTotals).map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('')}
+        <tr style="font-weight:700;"><td>Total</td><td>${countedTotal}</td></tr>
+      </table>` : '';
+
+    // What the "N flag(s)" badge on the Ledger drill-in was missing —
+    // the actual Book-vs-Scanned mismatch, reason, and who flagged it.
+    const flagsHtml = (grnFlags||[]).length ? `
+      <h4>Variance Flags</h4>
+      ${grnFlags.map(f => `
+        <div class="list-item" style="padding:10px 12px; margin-bottom:6px; ${f.status==='open' ? 'border-color:var(--bb-rust); background:#FCF5F2;' : ''}">
+          <div class="top"><span><b>${f.base_item_code || materialName(f.material_id)}</b></span><span class="badge ${f.status==='open'?'open':'resolved'}">${f.status}</span></div>
+          <div class="meta">Book ${f.quantity_a} → Scanned/Recounted ${f.quantity_b} (${f.variance>0?'+':''}${f.variance})</div>
+          <div class="meta">Reason: ${f.reason || '—'} · flagged ${fmtDate(f.flagged_at)}</div>
+          ${f.status!=='open' ? `<div class="meta">${f.resolution_notes ? 'Resolution: '+f.resolution_notes+' · ' : ''}resolved ${fmtDate(f.resolved_at)}</div>` : ''}
+        </div>
+      `).join('')}` : '';
 
     const body = `
       <p style="font-size:12.5px; color:var(--bb-ink-muted); margin-top:0;">${grn.receiving_book_ref||'no bill no'} · ${fmtDate(grn.entry_date || grn.created_at)} · logged by ${userName(grn.created_by)}</p>
       ${photoHtml}
       <h4>Approvals</h4>
       ${approvalsHtml}
-      ${(recvLines||[]).length ? `<h4>Receiving Book</h4><div class="table-scroll"><table><tr><th>Code</th><th>Qty</th></tr>${recvLines.map(l=>`<tr><td>${l.base_item_code}</td><td>${l.quantity}</td></tr>`).join('')}</table></div>` : ''}
-      ${Object.keys(countedTotals).length ? `<h4>Physical Recount</h4><div class="table-scroll"><table><tr><th>SKU</th><th>Qty</th></tr>${Object.entries(countedTotals).map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table></div>` : ''}
+      ${flagsHtml}
+      ${recvHtml}
+      ${countedHtml}
     `;
     showInfoModal(vendorName(grn.vendor_id), body);
   }
@@ -327,6 +364,7 @@
   let activeTab = 'owner';
   let ledgerView = 'vendor';
   let ledgerFilters = { fromDate:'', toDate:'' };
+  let ledgerCache = { rows: [], flags: [] };
   let selectedLedgerVendor = null;
   let discFilter = 'all';
 
@@ -530,6 +568,17 @@
     return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short'}) + ' ' + d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
   }
 
+  // Generic "rows on screen -> .xlsx" helper, shared by every Export to
+  // Excel button. headers is one row of column titles; rows is an array
+  // of arrays in the same column order.
+  function exportRowsToExcel(filename, sheetName, headers, rows){
+    if(!rows || rows.length === 0){ alert('Nothing to export for this range.'); return; }
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    XLSX.utils.book_append_sheet(wb, ws, sheetName.substring(0,31));
+    XLSX.writeFile(wb, filename);
+  }
+
   // ---------- OWNER DASHBOARD ----------
   async function renderOwner(){
     const el = document.getElementById('panel-owner');
@@ -610,6 +659,11 @@
     if(ledgerFilters.fromDate) rows = rows.filter(r => r._date >= ledgerFilters.fromDate);
     if(ledgerFilters.toDate) rows = rows.filter(r => r._date <= ledgerFilters.toDate);
 
+    // Cached so the Export to Excel buttons (triggered later by a click,
+    // not part of this render pass) can reuse exactly what's on screen —
+    // same date filter, same rows — without re-querying.
+    ledgerCache = { rows, flags };
+
     el.innerHTML = `
       <div class="card2">
         <h3>Ledger</h3>
@@ -684,6 +738,9 @@
         <div class="stat warn"><div class="n mono">${totalOpenFlags}</div><div class="l">Open Variance</div></div>
       </div>
       <p class="section-note">Value and Payable aren't tracked yet — no vendor has a unit cost recorded and no payments are logged, so there's nothing to total. Say the word when you want cost entry and payment tracking switched on.</p>
+      <div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
+        <button class="btn btn-secondary btn-sm" onclick="exportLedgerVendorSummary()">Export to Excel</button>
+      </div>
       <div class="table-scroll">
         <table>
           <tr><th>Vendor</th><th>Deliveries</th><th>Units Received</th><th>Value</th><th>Payable</th><th>Open Flags</th><th>Last Activity</th></tr>
@@ -743,7 +800,10 @@
       </tr>`).join('');
 
     return `
-      <button class="btn btn-secondary btn-sm" onclick="selectedLedgerVendor=null; renderLedger();">← All Vendors</button>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <button class="btn btn-secondary btn-sm" onclick="selectedLedgerVendor=null; renderLedger();">← All Vendors</button>
+        <button class="btn btn-secondary btn-sm" onclick="exportLedgerVendorDetail()">Export to Excel</button>
+      </div>
       <h4 style="margin-top:14px;">${vendorName(vendorId)}</h4>
       <div class="ledger-summary">
         <div class="box"><div class="v mono">${netQty>0?'+':''}${netQty}</div><div class="k">Units Received</div></div>
@@ -761,7 +821,10 @@
   function renderLedgerByMaterial(rows, flags){
     const keys = Array.from(new Set(rows.map(keyOf)));
     if(keys.length===0) return '<div class="empty">No ledger entries yet.</div>';
-    return keys.map(key => {
+    const exportBar = `<div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
+      <button class="btn btn-secondary btn-sm" onclick="exportLedgerByMaterial()">Export to Excel</button>
+    </div>`;
+    return exportBar + keys.map(key => {
       const rs = rows.filter(r => keyOf(r) === key);
       const codeFlags = (flags||[]).filter(f => f.base_item_code === key);
       let balance = 0, value = 0, missingCost = 0;
@@ -794,6 +857,59 @@
         <div class="table-scroll"><table><tr><th>Date</th><th>Source</th><th>Vendor</th><th>Qty Δ</th><th>Unit Cost</th><th>Value Δ</th><th>Balance</th></tr>${trs}</table></div>`;
     }).join('');
   }
+
+  // ---- Ledger Excel exports — each reads from ledgerCache (set by the
+  // most recent renderLedger call), so a click exports exactly what's
+  // currently on screen: same date filter, same rows, no re-querying. ----
+  function exportLedgerVendorSummary(){
+    const { rows, flags } = ledgerCache;
+    const vendorIds = Array.from(new Set(rows.map(r => r.vendor_id)));
+    const data = vendorIds.map(vid => {
+      const rs = rows.filter(r => r.vendor_id === vid);
+      const netQty = rs.reduce((s,r) => s + Number(r.quantity_delta), 0);
+      const sourceIds = new Set(rs.map(r => r.source_id));
+      const openFlags = (flags||[]).filter(f => f.status==='open' && sourceIds.has(f.grn_id)).length;
+      const lastActivity = rs.reduce((latest,r) => r._date > latest ? r._date : latest, rs[0]._date);
+      return [vendorName(vid), sourceIds.size, netQty, '—', '—', openFlags, lastActivity];
+    }).sort((a,b) => String(b[6]).localeCompare(String(a[6])));
+    const rangeLabel = (ledgerFilters.fromDate || ledgerFilters.toDate) ? `${ledgerFilters.fromDate||'start'}_to_${ledgerFilters.toDate||'now'}` : 'all_time';
+    exportRowsToExcel(`ledger_by_vendor_${rangeLabel}.xlsx`, 'By Vendor', ['Vendor','Deliveries','Units Received','Value','Payable','Open Flags','Last Activity'], data);
+  }
+
+  function exportLedgerVendorDetail(){
+    if(!selectedLedgerVendor) return;
+    const { rows, flags } = ledgerCache;
+    const rs = rows.filter(r => r.vendor_id === selectedLedgerVendor);
+    const sourceIds = Array.from(new Set(rs.map(r => r.source_id)));
+    const data = sourceIds.map(sid => {
+      const lines = rs.filter(r => r.source_id === sid);
+      const qty = lines.reduce((s,r) => s + Number(r.quantity_delta), 0);
+      const grn = lines[0]._grn;
+      const date = lines[0]._date;
+      const sourceType = lines[0].source_type;
+      const openCount = (flags||[]).filter(f => f.grn_id === sid && f.status==='open').length;
+      const status = (grn && grn.voided_at) ? 'Voided' : openCount ? `${openCount} flag(s)` : 'Clean';
+      return [date, grn ? (grn.receiving_book_ref||'no bill no') : 'no bill no', grn ? (grn.grn_type==='stock'?'Stock':'Materials') : (SOURCE_TYPE_LABELS[sourceType]||sourceType), qty, status];
+    }).sort((a,b) => String(b[0]).localeCompare(String(a[0])));
+    const vname = vendorName(selectedLedgerVendor).replace(/[^a-zA-Z0-9]+/g,'_') || 'vendor';
+    exportRowsToExcel(`ledger_${vname}.xlsx`, vname.substring(0,31), ['Date','Bill No','Type','Qty','Status'], data);
+  }
+
+  function exportLedgerByMaterial(){
+    const { rows } = ledgerCache;
+    const keys = Array.from(new Set(rows.map(keyOf)));
+    const data = [];
+    keys.forEach(key => {
+      const rs = rows.filter(r => keyOf(r) === key);
+      let balance = 0;
+      rs.forEach(r => {
+        balance += Number(r.quantity_delta);
+        data.push([key, fmtDate(r.posted_at), r.source_type, vendorName(r.vendor_id), r.quantity_delta, r.unit_cost ?? '', balance]);
+      });
+    });
+    exportRowsToExcel('ledger_by_material.xlsx', 'By Material', ['Item','Date','Source','Vendor','Qty Delta','Unit Cost','Balance'], data);
+  }
+
   // ---------- BOY TAB ----------
   function setBoySub(s){ boySub = s; renderBoy(); }
 
