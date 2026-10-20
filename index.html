@@ -325,7 +325,9 @@
   let selectedApprovalGrn = null;
   let refData = { vendors: [], materials: [], users: [] };
   let activeTab = 'owner';
-  let ledgerView = 'material';
+  let ledgerView = 'vendor';
+  let ledgerFilters = { fromDate:'', toDate:'' };
+  let selectedLedgerVendor = null;
   let discFilter = 'all';
 
   // ---------- LOGIN ----------
@@ -568,6 +570,16 @@
   }
 
   // ---------- LEDGER ----------
+  const SOURCE_TYPE_LABELS = {
+    grn_stock: 'Stock Delivery',
+    grn_materials: 'Materials Delivery',
+    return: 'Return',
+    audit_adjustment: 'Adjustment',
+    grn_voided: 'Voided (Reversal)',
+    breakdown_correction: 'Breakdown Correction',
+    breakdown_correction_reversal: 'Correction Reversal',
+  };
+
   async function renderLedger(){
     const el = document.getElementById('panel-ledger');
     el.innerHTML = '<div class="loading">Loading…</div>';
@@ -576,24 +588,176 @@
       sb.from('variance_flags').select('*').order('flagged_at', { ascending:false })
     ]);
     if(error){ el.innerHTML = `<div class="card2"><div class="empty">Could not load ledger: ${error.message}</div></div>`; return; }
-    const rows = data || [];
+    let rows = data || [];
     const flags = flagsData || [];
+
+    // Pull the originating delivery for every ledger row so rows can be
+    // grouped by DELIVERY (not by individual SKU line) and dated by when
+    // the delivery actually happened (entry_date), not just when it was
+    // posted — several SKUs from one bill post at the exact same instant,
+    // which looked like a pile of unrelated rows before.
+    const grnIds = Array.from(new Set(rows.map(r => r.source_id)));
+    let grnMap = {};
+    if(grnIds.length){
+      const { data: grns } = await sb.from('grn').select('id, entry_date, receiving_book_ref, grn_type, voided_at').in('id', grnIds);
+      (grns||[]).forEach(g => { grnMap[g.id] = g; });
+    }
+    rows.forEach(r => {
+      r._grn = grnMap[r.source_id] || null;
+      r._date = (r._grn && r._grn.entry_date) ? r._grn.entry_date : r.posted_at.slice(0,10);
+    });
+
+    if(ledgerFilters.fromDate) rows = rows.filter(r => r._date >= ledgerFilters.fromDate);
+    if(ledgerFilters.toDate) rows = rows.filter(r => r._date <= ledgerFilters.toDate);
+
     el.innerHTML = `
       <div class="card2">
+        <h3>Ledger</h3>
         <div class="subtabs">
+          <button class="subtab ${ledgerView==='vendor'?'active':''}" onclick="ledgerView='vendor'; selectedLedgerVendor=null; renderLedger();">By Vendor</button>
           <button class="subtab ${ledgerView==='material'?'active':''}" onclick="ledgerView='material'; renderLedger();">By Material</button>
-          <button class="subtab ${ledgerView==='vendor'?'active':''}" onclick="ledgerView='vendor'; renderLedger();">By Vendor</button>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px;">
+          <div style="flex:1; min-width:130px;"><label>From</label><input type="date" id="ledgerFrom" value="${ledgerFilters.fromDate}" style="margin-bottom:0;"></div>
+          <div style="flex:1; min-width:130px;"><label>To</label><input type="date" id="ledgerTo" value="${ledgerFilters.toDate}" style="margin-bottom:0;"></div>
+          <button class="btn btn-secondary btn-sm" onclick="applyLedgerDateFilter()">Apply</button>
+          ${(ledgerFilters.fromDate || ledgerFilters.toDate) ? `<button class="btn btn-secondary btn-sm" onclick="clearLedgerDateFilter()">Clear</button>` : ''}
         </div>
         <div id="ledgerBody"></div>
       </div>
     `;
-    document.getElementById('ledgerBody').innerHTML = ledgerView === 'material' ? renderLedgerByMaterial(rows, flags) : renderLedgerByVendor(rows);
+    const body = document.getElementById('ledgerBody');
+    if(ledgerView === 'material'){
+      body.innerHTML = renderLedgerByMaterial(rows, flags);
+    } else if(selectedLedgerVendor){
+      body.innerHTML = renderLedgerVendorDetail(rows, flags, selectedLedgerVendor);
+    } else {
+      body.innerHTML = renderLedgerVendorSummary(rows, flags);
+    }
   }
+
+  function applyLedgerDateFilter(){
+    ledgerFilters.fromDate = document.getElementById('ledgerFrom').value;
+    ledgerFilters.toDate = document.getElementById('ledgerTo').value;
+    renderLedger();
+  }
+  function clearLedgerDateFilter(){
+    ledgerFilters = { fromDate:'', toDate:'' };
+    renderLedger();
+  }
+  function openLedgerVendor(vendorId){ selectedLedgerVendor = vendorId; renderLedger(); }
+
   function keyOf(row){ return row.base_item_code || materialName(row.material_id); }
   function toggleLedgerFlagDetail(key){
     const el = document.getElementById('flagdetail-' + key.replace(/[^a-zA-Z0-9]/g,''));
     if(el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
   }
+
+  // One row per VENDOR — the landing view. Value/Payable are reserved
+  // columns, shown as "—": no vendor has ever had a unit cost recorded
+  // and nothing has ever been logged as paid, so there is no real money
+  // figure to total yet. Keeping the columns (rather than hiding them)
+  // means wiring in real cost/payment data later won't need a re-layout.
+  function renderLedgerVendorSummary(rows, flags){
+    const vendorIds = Array.from(new Set(rows.map(r => r.vendor_id)));
+    if(vendorIds.length===0) return '<div class="empty">No ledger activity in this range.</div>';
+
+    const totalQty = rows.reduce((s,r) => s + Number(r.quantity_delta), 0);
+    const totalDeliveries = new Set(rows.map(r => r.source_id)).size;
+    const visibleSourceIds = new Set(rows.map(r => r.source_id));
+    const totalOpenFlags = (flags||[]).filter(f => f.status==='open' && visibleSourceIds.has(f.grn_id)).length;
+
+    const vendorRows = vendorIds.map(vid => {
+      const rs = rows.filter(r => r.vendor_id === vid);
+      const netQty = rs.reduce((s,r) => s + Number(r.quantity_delta), 0);
+      const sourceIds = new Set(rs.map(r => r.source_id));
+      const openFlags = (flags||[]).filter(f => f.status==='open' && sourceIds.has(f.grn_id)).length;
+      const lastActivity = rs.reduce((latest,r) => r._date > latest ? r._date : latest, rs[0]._date);
+      return { id: vid, name: vendorName(vid), netQty, deliveryCount: sourceIds.size, openFlags, lastActivity };
+    }).sort((a,b) => b.lastActivity.localeCompare(a.lastActivity));
+
+    return `
+      <div class="stat-row">
+        <div class="stat accent"><div class="n mono">${totalQty>0?'+':''}${totalQty}</div><div class="l">Units Received</div></div>
+        <div class="stat"><div class="n mono">${totalDeliveries}</div><div class="l">Deliveries</div></div>
+        <div class="stat"><div class="n mono">${vendorIds.length}</div><div class="l">Vendors Active</div></div>
+        <div class="stat warn"><div class="n mono">${totalOpenFlags}</div><div class="l">Open Variance</div></div>
+      </div>
+      <p class="section-note">Value and Payable aren't tracked yet — no vendor has a unit cost recorded and no payments are logged, so there's nothing to total. Say the word when you want cost entry and payment tracking switched on.</p>
+      <div class="table-scroll">
+        <table>
+          <tr><th>Vendor</th><th>Deliveries</th><th>Units Received</th><th>Value</th><th>Payable</th><th>Open Flags</th><th>Last Activity</th></tr>
+          ${vendorRows.map(v => `
+            <tr style="cursor:pointer;" onclick="openLedgerVendor('${v.id}')">
+              <td><b>${v.name}</b></td>
+              <td>${v.deliveryCount}</td>
+              <td class="variance ${v.netQty>=0?'zero':'nonzero'}">${v.netQty>0?'+':''}${v.netQty}</td>
+              <td>—</td>
+              <td>—</td>
+              <td>${v.openFlags ? `<span class="badge open">${v.openFlags}</span>` : '—'}</td>
+              <td>${fmtDate(v.lastActivity)}</td>
+            </tr>`).join('')}
+        </table>
+      </div>
+    `;
+  }
+
+  // Drill-in: one row per DELIVERY (grouped by source_id). Click a
+  // delivery to open the existing full detail modal (photo, approvals,
+  // SKU breakdown) via openLedgerEntryDetail — unchanged.
+  function renderLedgerVendorDetail(rows, flags, vendorId){
+    const rs = rows.filter(r => r.vendor_id === vendorId);
+    if(rs.length===0){
+      return `<button class="btn btn-secondary btn-sm" onclick="selectedLedgerVendor=null; renderLedger();">← All Vendors</button>
+        <div class="empty" style="margin-top:12px;">No activity for ${vendorName(vendorId)} in this range.</div>`;
+    }
+    const netQty = rs.reduce((s,r) => s + Number(r.quantity_delta), 0);
+    const sourceIds = Array.from(new Set(rs.map(r => r.source_id)));
+
+    const deliveries = sourceIds.map(sid => {
+      const lines = rs.filter(r => r.source_id === sid);
+      const qty = lines.reduce((s,r) => s + Number(r.quantity_delta), 0);
+      const grn = lines[0]._grn;
+      const date = lines[0]._date;
+      const sourceType = lines[0].source_type;
+      const grnFlags = (flags||[]).filter(f => f.grn_id === sid);
+      const openFlagCount = grnFlags.filter(f => f.status==='open').length;
+      return {
+        sourceId: sid,
+        date,
+        billNo: grn ? (grn.receiving_book_ref || 'no bill no') : 'no bill no',
+        typeLabel: grn ? (grn.grn_type === 'stock' ? 'Stock' : 'Materials') : (SOURCE_TYPE_LABELS[sourceType] || sourceType),
+        qty,
+        voided: !!(grn && grn.voided_at),
+        openFlagCount,
+      };
+    }).sort((a,b) => b.date.localeCompare(a.date));
+
+    const trs = deliveries.map(d => `
+      <tr style="cursor:pointer;" onclick="openLedgerEntryDetail('${d.sourceId}')">
+        <td>${fmtDate(d.date)}</td>
+        <td>${d.billNo}</td>
+        <td>${d.typeLabel}</td>
+        <td class="variance ${d.qty>=0?'zero':'nonzero'}">${d.qty>0?'+':''}${d.qty}</td>
+        <td>${d.voided ? '<span class="badge open">Voided</span>' : d.openFlagCount ? `<span class="badge open">${d.openFlagCount} flag(s)</span>` : '<span class="badge resolved">Clean</span>'}</td>
+      </tr>`).join('');
+
+    return `
+      <button class="btn btn-secondary btn-sm" onclick="selectedLedgerVendor=null; renderLedger();">← All Vendors</button>
+      <h4 style="margin-top:14px;">${vendorName(vendorId)}</h4>
+      <div class="ledger-summary">
+        <div class="box"><div class="v mono">${netQty>0?'+':''}${netQty}</div><div class="k">Units Received</div></div>
+        <div class="box"><div class="v mono">${deliveries.length}</div><div class="k">Deliveries</div></div>
+        <div class="box"><div class="v mono">—</div><div class="k">Value</div></div>
+        <div class="box"><div class="v mono">—</div><div class="k">Payable</div></div>
+      </div>
+      <div class="table-scroll">
+        <table><tr><th>Date</th><th>Bill No</th><th>Type</th><th>Qty</th><th>Status</th></tr>${trs}</table>
+      </div>
+      <p class="section-note">Tap a delivery to see its full detail — photo, approvals and SKU breakdown.</p>
+    `;
+  }
+
   function renderLedgerByMaterial(rows, flags){
     const keys = Array.from(new Set(rows.map(keyOf)));
     if(keys.length===0) return '<div class="empty">No ledger entries yet.</div>';
@@ -630,26 +794,6 @@
         <div class="table-scroll"><table><tr><th>Date</th><th>Source</th><th>Vendor</th><th>Qty Δ</th><th>Unit Cost</th><th>Value Δ</th><th>Balance</th></tr>${trs}</table></div>`;
     }).join('');
   }
-  function renderLedgerByVendor(rows){
-
-    const vendorIds = Array.from(new Set(rows.map(r => r.vendor_id)));
-    if(vendorIds.length===0) return '<div class="empty">No ledger entries yet.</div>';
-    return vendorIds.map(vid => {
-      const rs = rows.filter(r => r.vendor_id === vid);
-      const totalQty = rs.reduce((s,r) => s+r.quantity_delta, 0);
-      const totalValue = rs.reduce((s,r) => s + (r.unit_cost ? r.quantity_delta*r.unit_cost : 0), 0);
-      const trs = rs.map(r => `<tr style="cursor:pointer;" onclick="openLedgerEntryDetail('${r.source_id}')"><td>${fmtDate(r.posted_at)}</td><td>${keyOf(r)}</td>
-          <td class="variance ${r.quantity_delta>=0?'zero':'nonzero'}">${r.quantity_delta>0?'+':''}${r.quantity_delta}</td>
-          <td>${r.unit_cost ?? '—'}</td><td>${r.unit_cost ? (r.quantity_delta*r.unit_cost).toLocaleString() : '—'}</td></tr>`).join('');
-      return `<h4>${vendorName(vid)}</h4>
-        <div class="ledger-summary">
-          <div class="box"><div class="v mono">${totalQty}</div><div class="k">Total Received</div></div>
-          <div class="box"><div class="v mono">${totalValue.toLocaleString()}</div><div class="k">Total Value</div></div>
-        </div>
-        <div class="table-scroll"><table><tr><th>Date</th><th>Item</th><th>Qty Δ</th><th>Unit Cost</th><th>Value Δ</th></tr>${trs}</table></div>`;
-    }).join('');
-  }
-
   // ---------- BOY TAB ----------
   function setBoySub(s){ boySub = s; renderBoy(); }
 
