@@ -117,6 +117,12 @@
   .card2.accent-detail{border-top:3px solid var(--bb-teal); background:#EEF3F7;}
   .card2.accent-bulk{border-top:3px solid var(--bb-purple);}
   .card2.accent-history{border-top:3px solid var(--bb-amber);}
+  .card2.accent-stockout{border-top:3px solid var(--bb-rust);}
+  .badge.pending{background:#FBF6EE; color:var(--bb-amber);}
+  .badge.approved{background:#E2E9DD; color:var(--bb-sage);}
+  .badge.rejected{background:#F5DFD6; color:var(--bb-rust);}
+  .badge.vendor_return{background:#EAE2CC; color:var(--bb-black);}
+  .badge.damage_writeoff{background:#F0E4D8; color:var(--bb-brass);}
   .dyn-field-label{font-size:13px; text-transform:uppercase; color:var(--bb-ink); font-weight:700; margin-bottom:3px; letter-spacing:0.03em;}
   .rr-code, .rr-qty{height:38px; box-sizing:border-box;}
   .rr-code, .rr-qty{padding:6px 8px !important;}
@@ -636,6 +642,9 @@
     grn_voided: 'Voided (Reversal)',
     breakdown_correction: 'Breakdown Correction',
     breakdown_correction_reversal: 'Correction Reversal',
+    vendor_return: 'Vendor Return',
+    damage_writeoff: 'Damage Write-off',
+    stock_out_voided: 'Stock Out Voided (Reversal)',
   };
 
   async function renderLedger(){
@@ -931,6 +940,7 @@
         <button class="subtab ${boySub==='detail'?'active':''}" onclick="setBoySub('detail')">2. Add Details</button>
         <button class="subtab ${boySub==='history'?'active':''}" onclick="setBoySub('history')">History</button>
         ${canBulk ? `<button class="subtab ${boySub==='bulk'?'active':''}" onclick="setBoySub('bulk')">Bulk Finalize</button>` : ''}
+        <button class="subtab ${boySub==='stockout'?'active':''}" onclick="setBoySub('stockout')">Stock Out</button>
       </div>
       <div class="grid2">
         <div id="boyFormArea"><div class="loading">Loading…</div></div>
@@ -940,6 +950,7 @@
     if(boySub === 'log') renderLogDeliveryForm();
     else if(boySub === 'bulk' && canBulk) await renderBulkFinalizeForm();
     else if(boySub === 'history') await renderHistoryForm();
+    else if(boySub === 'stockout') await renderStockOutPanel('boyFormArea', 'boySO');
     else await renderAddDetailsForm();
     await renderPendingList();
   }
@@ -2114,12 +2125,13 @@
   async function renderApprover(){
     const el = document.getElementById('panel-approver');
     el.innerHTML = '<div class="loading">Loading...</div>';
-    const [{ data: queue, error: e1 }, { data: recountQueue, error: e2 }, { data: correctionRequests, error: e3 }] = await Promise.all([
+    const [{ data: queue, error: e1 }, { data: recountQueue, error: e2 }, { data: correctionRequests, error: e3 }, { data: stockOutQueue, error: e4 }] = await Promise.all([
       sb.from('grn').select('*').eq('status','submitted').is('voided_at', null).order('submitted_at', { ascending:true }),
       sb.from('grn').select('*').eq('status','posted').eq('recount_status','submitted').is('voided_at', null).order('posted_at', { ascending:true }),
       sb.from('grn_breakdown_correction_requests').select('*').eq('status','pending').order('requested_at', { ascending:true }),
+      sb.from('stock_out').select('*').eq('status','pending').is('voided_at', null).order('logged_at', { ascending:true }),
     ]);
-    if(e1 || e2 || e3){ el.innerHTML = `<div class="card2"><div class="empty">Could not load queue: ${(e1||e2||e3).message}</div></div>`; return; }
+    if(e1 || e2 || e3 || e4){ el.innerHTML = `<div class="card2"><div class="empty">Could not load queue: ${(e1||e2||e3||e4).message}</div></div>`; return; }
 
     let correctionGrnMap = {};
     if(correctionRequests && correctionRequests.length){
@@ -2150,8 +2162,39 @@
       </div>
     ` : '';
 
+    const stockOutQueueHtml = (stockOutQueue && stockOutQueue.length) ? `
+      <div class="card2">
+        <h3>Pending Stock Out</h3>
+        <p class="section-note">Vendor returns and damage write-offs logged by a teammate. A different person must approve before this posts to the Ledger.</p>
+        ${stockOutQueue.map(r => {
+          const sameUser = me.id === r.logged_by;
+          const mat = refData.materials.find(m => m.id === r.material_id);
+          return `
+          <div class="list-item">
+            <div class="top"><b>${r.base_item_code}${mat && mat.sku ? ' ('+mat.sku+')' : ''}</b><span class="badge ${r.category}">${r.category === 'vendor_return' ? 'Vendor Return' : 'Damage Write-off'}</span></div>
+            <div class="meta">${r.vendor_id ? vendorName(r.vendor_id) + ' · ' : ''}${r.quantity} units · logged by ${userName(r.logged_by)}</div>
+            <div class="meta">"${r.reason}"</div>
+            ${sameUser ? '<div class="meta" style="color:var(--bb-rust);">You logged this — a teammate needs to review it.</div>' : `
+              <div style="display:flex; gap:8px; margin-top:8px;">
+                <button class="btn" style="background:transparent; border:1.5px solid var(--bb-rust); color:var(--bb-rust);" onclick="reviewStockOut('${r.id}', false)">Reject</button>
+                <button class="btn" style="background:var(--bb-sage); color:#fff;" onclick="reviewStockOut('${r.id}', true)">Approve & Post to Ledger</button>
+              </div>
+            `}
+          </div>`;
+        }).join('')}
+      </div>
+    ` : '';
+
     el.innerHTML = `
       ${correctionsHtml}
+      ${stockOutQueueHtml}
+      <div class="card2 accent-stockout">
+        <h3>Stock Out</h3>
+        <button class="btn btn-secondary btn-sm" id="apprSOToggleBtn" onclick="toggleStockOutForm()">+ Log Vendor Return / Damage Write-off</button>
+        <div id="apprSOFormArea" style="display:none; margin-top:12px;">
+          ${stockOutFormHtml('apprSO')}
+        </div>
+      </div>
       <div class="card2">
         <h3>New SKU</h3>
         <button class="btn btn-secondary btn-sm" id="newSkuToggleBtn" onclick="toggleNewSkuForm()">+ Add New SKU</button>
@@ -2805,6 +2848,178 @@
     }
   }
 
+  // ---------- STOCK OUT: vendor returns & damage write-offs (never linked to a specific delivery) ----------
+  function stockOutFormHtml(prefix){
+    const stockCodes = Array.from(new Set(refData.materials.filter(m => m.category === 'stock' && m.base_item_code).map(m => m.base_item_code))).sort();
+    return `
+      <label>Type</label>
+      <select id="${prefix}Category" onchange="toggleStockOutVendor('${prefix}')">
+        <option value="vendor_return">Vendor Return</option>
+        <option value="damage_writeoff">Damage Write-off</option>
+      </select>
+      <div id="${prefix}VendorWrap">
+        <label>Vendor</label>
+        <select id="${prefix}Vendor"><option value="">Select vendor</option>${refData.vendors.filter(v=>v.category==='stock'||v.category==='both').map(v=>`<option value="${v.id}">${v.name}</option>`).join('')}</select>
+      </div>
+      <label>SKU (Base Code)</label>
+      <select id="${prefix}Code"><option value="">Select code</option>${stockCodes.map(c=>`<option value="${c}">${c}</option>`).join('')}</select>
+      <label>Size</label>
+      <select id="${prefix}Size">${SIZE_OPTIONS.map(s=>`<option value="${s}">${s}</option>`).join('')}</select>
+      <label>Quantity</label>
+      <input type="number" id="${prefix}Qty" placeholder="e.g. 3" min="1">
+      <label>Reason</label>
+      <input type="text" id="${prefix}Reason" placeholder="e.g. vendor sent wrong color, sending back">
+      <label>Photo (optional)</label>
+      <input type="file" accept="image/*" capture="environment" id="${prefix}Photo">
+      <button class="btn btn-primary btn-sm" style="margin-top:6px;" id="${prefix}SubmitBtn" onclick="submitStockOut('${prefix}')">Submit for Approval</button>
+      <p class="section-note">This needs a different teammate's approval before it posts to the Ledger — never linked to a specific original delivery, just the vendor, SKU, and reason.</p>
+    `;
+  }
+
+  function toggleStockOutVendor(prefix){
+    const cat = document.getElementById(prefix+'Category');
+    const wrap = document.getElementById(prefix+'VendorWrap');
+    if(!cat || !wrap) return;
+    wrap.style.display = (cat.value === 'vendor_return') ? '' : 'none';
+  }
+
+  function toggleStockOutForm(){
+    const area = document.getElementById('apprSOFormArea');
+    const btn = document.getElementById('apprSOToggleBtn');
+    if(!area) return;
+    const isHidden = area.style.display === 'none';
+    area.style.display = isHidden ? 'block' : 'none';
+    if(btn) btn.textContent = isHidden ? '− Hide' : '+ Log Vendor Return / Damage Write-off';
+    if(isHidden) toggleStockOutVendor('apprSO');
+  }
+
+  async function renderStockOutPanel(containerId, prefix){
+    const container = document.getElementById(containerId);
+    if(!container) return;
+    container.innerHTML = `
+      <div class="card2 accent-stockout">
+        <h3>STOCK OUT</h3>
+        <p class="section-note">Log a vendor return or a damage write-off. This needs a different teammate's approval before it posts to the Ledger.</p>
+        ${stockOutFormHtml(prefix)}
+      </div>
+      <div class="card2">
+        <h3>Recent Entries</h3>
+        <div id="${prefix}List"><div class="loading">Loading…</div></div>
+      </div>
+    `;
+    toggleStockOutVendor(prefix);
+    await renderStockOutList(prefix);
+  }
+
+  async function renderStockOutList(prefix){
+    const listEl = document.getElementById(prefix+'List');
+    if(!listEl) return;
+    let query = sb.from('stock_out').select('*').order('logged_at', { ascending:false }).limit(25);
+    if(me.role === 'warehouse_boy') query = query.eq('logged_by', me.id);
+    const { data, error } = await query;
+    if(error){ listEl.innerHTML = `<div class="empty">Could not load: ${error.message}</div>`; return; }
+    if(!data || data.length === 0){ listEl.innerHTML = '<div class="empty">Nothing logged yet.</div>'; return; }
+    listEl.innerHTML = data.map(r => {
+      const statusLabel = r.voided_at ? 'voided' : r.status;
+      const badgeClass = r.voided_at ? 'rejected' : r.status;
+      return `
+      <div class="list-item">
+        <div class="top"><b>${r.base_item_code}</b><span class="badge ${badgeClass}">${statusLabel}</span></div>
+        <div class="meta">${r.category === 'vendor_return' ? 'Vendor Return' : 'Damage Write-off'}${r.vendor_id ? ' · ' + vendorName(r.vendor_id) : ''} · ${r.quantity} units</div>
+        <div class="meta">"${r.reason}" — logged by ${userName(r.logged_by)}</div>
+        ${r.status === 'rejected' && r.rejection_reason ? `<div class="meta" style="color:var(--bb-rust);">Rejected: "${r.rejection_reason}"</div>` : ''}
+        ${r.voided_at ? `<div class="meta" style="color:var(--bb-rust);">Voided: "${r.void_reason}"</div>` : ''}
+        ${(r.status === 'approved' && !r.voided_at && (me.role === 'owner' || me.role === 'admin')) ? `<button class="btn btn-secondary btn-sm" style="margin-top:6px; color:var(--bb-rust); border-color:var(--bb-rust);" onclick="voidStockOut('${r.id}')">Void</button>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  async function submitStockOut(prefix){
+    const category = document.getElementById(prefix+'Category').value;
+    const vendorSel = document.getElementById(prefix+'Vendor');
+    const vendorId = (category === 'vendor_return') ? (vendorSel.value || null) : null;
+    const code = document.getElementById(prefix+'Code').value;
+    const size = document.getElementById(prefix+'Size').value;
+    const qty = Number(document.getElementById(prefix+'Qty').value);
+    const reason = document.getElementById(prefix+'Reason').value.trim();
+    const photoInput = document.getElementById(prefix+'Photo');
+    const photoFile = photoInput && photoInput.files && photoInput.files[0];
+
+    if(category === 'vendor_return' && !vendorId){ alert('Select a vendor for a vendor return'); return; }
+    if(!code){ alert('Select a SKU'); return; }
+    if(!qty || qty <= 0){ alert('Enter a quantity greater than zero'); return; }
+    if(!reason){ alert('Enter a reason'); return; }
+
+    if(writeInFlight) return;
+    writeInFlight = true;
+    const btn = document.getElementById(prefix+'SubmitBtn');
+    if(btn){ btn.disabled = true; btn.textContent = 'Submitting…'; }
+    try{
+      const materialId = await getOrCreateVariant(code, size);
+      let photoPath = null;
+      if(photoFile){
+        const path = generateUUID() + '/stockout.jpg';
+        const { error: eUpload } = await sb.storage.from('receiving-slips').upload(path, photoFile, { contentType: photoFile.type || 'image/jpeg' });
+        if(eUpload){ alert('Could not upload photo: ' + eUpload.message); return; }
+        photoPath = path;
+      }
+      const { data, error } = await sb.rpc('log_stock_out', {
+        p_category: category, p_vendor_id: vendorId, p_material_id: materialId,
+        p_quantity: qty, p_reason: reason, p_logged_by: me.id, p_photo_path: photoPath
+      });
+      if(error){ alert('Could not log: ' + error.message); return; }
+      alert('Logged — this needs a different teammate to approve before it posts to the Ledger.');
+      if(prefix === 'boySO') await renderStockOutPanel('boyFormArea', 'boySO');
+      else { await renderApprover(); const area=document.getElementById('apprSOFormArea'); if(area) area.style.display='block'; const tbtn=document.getElementById('apprSOToggleBtn'); if(tbtn) tbtn.textContent='− Hide'; }
+    } catch(err) {
+      alert('Something went wrong: ' + err.message);
+    } finally {
+      writeInFlight = false;
+    }
+  }
+
+  async function reviewStockOut(id, approve){
+    let rejectionReason = null;
+    if(!approve){
+      rejectionReason = prompt('Reason for rejecting this entry:');
+      if(rejectionReason === null) return;
+    }
+    if(writeInFlight) return;
+    writeInFlight = true;
+    try{
+      const { data, error } = await sb.rpc('review_stock_out', {
+        p_id: id, p_reviewer_id: me.id, p_approve: approve, p_rejection_reason: rejectionReason
+      });
+      if(error){ alert('Could not review: ' + error.message); return; }
+      alert(approve ? 'Approved — posted to the Ledger.' : 'Rejected.');
+      await renderApprover();
+    } catch(err) {
+      alert('Something went wrong: ' + err.message);
+    } finally {
+      writeInFlight = false;
+    }
+  }
+
+  async function voidStockOut(id){
+    const reason = prompt('Reason for voiding this stock-out entry (required — this is permanently logged):');
+    if(reason === null) return;
+    if(!reason.trim()){ alert('A reason is required'); return; }
+    if(writeInFlight) return;
+    writeInFlight = true;
+    try{
+      const { data, error } = await sb.rpc('void_stock_out', { p_id: id, p_actor_id: me.id, p_reason: reason.trim() });
+      if(error){ alert('Could not void: ' + error.message); return; }
+      alert(data.reversed
+        ? 'Voided — this had already posted, so a reversal was recorded in the Ledger to cancel it out. Nothing was erased.'
+        : 'Voided.');
+      if(me.role === 'warehouse_boy') await renderStockOutPanel('boyFormArea', 'boySO');
+      else await renderApprover();
+    } catch(err) {
+      alert('Something went wrong: ' + err.message);
+    } finally {
+      writeInFlight = false;
+    }
+  }
 
   async function reconcileRecountLive(grnId){
     if(writeInFlight) return;
@@ -3075,8 +3290,8 @@
   let teamFilters = { fromDate:'', toDate:'', staffIds:[], categories:[], vendorIds:[], sku:'', search:'' };
 
   const ACTION_CATEGORIES = {
-    entry: ['grn_logged','details_submitted','breakdown_entered','breakdown_edited_before_approval','recount_submitted'],
-    approval: ['approved','rejected','posted_to_ledger','recount_reconciled','breakdown_correction_requested','voided'],
+    entry: ['grn_logged','details_submitted','breakdown_entered','breakdown_edited_before_approval','recount_submitted','stock_out_logged'],
+    approval: ['approved','rejected','posted_to_ledger','recount_reconciled','breakdown_correction_requested','voided','stock_out_approved','stock_out_rejected','stock_out_voided'],
     config: ['vendors_insert','vendors_update','materials_insert','materials_update','approval_matrix_insert','approval_matrix_update','payments_insert'],
   };
 
@@ -3120,6 +3335,14 @@
         return `${who} flagged ${after.wrong_code} as wrong — should be ${after.correct_code}`;
       case 'voided':
         return `${who} deleted a delivery${after.reversed_ledger_rows ? ' (was posted — '+after.reversed_ledger_rows+' Ledger row(s) reversed)' : ''}: ${after.reason||''}`;
+      case 'stock_out_logged':
+        return `${who} logged a ${after.category === 'vendor_return' ? 'vendor return' : 'damage write-off'} — ${after.base_item_code||'?'} × ${after.quantity||'?'}${after.vendor_id ? ' to '+vendorName(after.vendor_id) : ''}`;
+      case 'stock_out_approved':
+        return `${who} approved a ${after.category === 'vendor_return' ? 'vendor return' : 'damage write-off'} — ${after.base_item_code||'?'} × ${after.quantity||'?'} posted to the Ledger`;
+      case 'stock_out_rejected':
+        return `${who} rejected a stock-out entry${after.reason ? ': '+after.reason : ''}`;
+      case 'stock_out_voided':
+        return `${who} voided a stock-out entry${after.reversed ? ' (was posted — Ledger reversed)' : ''}: ${after.reason||''}`;
       default:
         return `${who} — ${row.action} on ${row.table_name}`;
     }
@@ -3177,8 +3400,18 @@
 
       const matchingMaterialRowIds = teamFilters.sku ? refData.materials.filter(m => m.base_item_code === teamFilters.sku).map(m=>m.id) : [];
 
+      // Stock-out entries are never linked to a delivery, so they're
+      // matched directly against the stock_out table itself rather than
+      // through the grn lookup above.
+      let stockOutQuery = sb.from('stock_out').select('id, vendor_id, base_item_code');
+      if(teamFilters.vendorIds.length) stockOutQuery = stockOutQuery.in('vendor_id', teamFilters.vendorIds);
+      if(teamFilters.sku) stockOutQuery = stockOutQuery.eq('base_item_code', teamFilters.sku);
+      const { data: candidateStockOuts } = await stockOutQuery;
+      const matchingStockOutIds = new Set((candidateStockOuts||[]).map(s => s.id));
+
       rows = rows.filter(r => {
         if(r.table_name === 'grn') return matchingGrnIds.has(r.record_id);
+        if(r.table_name === 'stock_out') return matchingStockOutIds.has(r.record_id);
         if(r.table_name === 'materials' && teamFilters.sku) return matchingMaterialRowIds.includes(r.record_id);
         if(r.table_name === 'vendors' && teamFilters.vendorIds.length && !teamFilters.sku) return teamFilters.vendorIds.includes(r.record_id);
         return false;
@@ -3208,6 +3441,7 @@
               <option value="breakdown_edited_before_approval" ${teamFilters.categories.includes('breakdown_edited_before_approval')?'selected':''}>Breakdown Edited</option>
               <option value="details_submitted" ${teamFilters.categories.includes('details_submitted')?'selected':''}>Details Submitted</option>
               <option value="recount_submitted" ${teamFilters.categories.includes('recount_submitted')?'selected':''}>Physical Recount Submitted</option>
+              <option value="stock_out_logged" ${teamFilters.categories.includes('stock_out_logged')?'selected':''}>Stock Out Logged</option>
             </optgroup>
             <optgroup label="Approvals">
               <option value="cat:approval" ${teamFilters.categories.includes('cat:approval')?'selected':''}>All Approvals</option>
@@ -3217,6 +3451,9 @@
               <option value="recount_reconciled" ${teamFilters.categories.includes('recount_reconciled')?'selected':''}>Recount Reconciled</option>
               <option value="breakdown_correction_requested" ${teamFilters.categories.includes('breakdown_correction_requested')?'selected':''}>Breakdown Correction Flagged</option>
               <option value="voided" ${teamFilters.categories.includes('voided')?'selected':''}>Deleted</option>
+              <option value="stock_out_approved" ${teamFilters.categories.includes('stock_out_approved')?'selected':''}>Stock Out Approved</option>
+              <option value="stock_out_rejected" ${teamFilters.categories.includes('stock_out_rejected')?'selected':''}>Stock Out Rejected</option>
+              <option value="stock_out_voided" ${teamFilters.categories.includes('stock_out_voided')?'selected':''}>Stock Out Voided</option>
             </optgroup>
             <optgroup label="Setup Changes">
               <option value="cat:config" ${teamFilters.categories.includes('cat:config')?'selected':''}>All Setup Changes</option>
