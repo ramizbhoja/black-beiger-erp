@@ -109,6 +109,17 @@
   .modal-box{background:#fff; border-radius:12px; max-width:420px; width:100%; max-height:82vh; overflow-y:auto; padding:20px;}
   .modal-box h3{margin:0 0 12px; font-family:Georgia,serif; font-size:17px;}
   .modal-actions{display:flex; gap:8px; margin-top:16px;}
+  .modal-box.modal-wide{max-width:640px; max-height:90vh;}
+  .modal-head{position:sticky; top:-20px; z-index:5; display:flex; align-items:center; justify-content:space-between; gap:10px; margin:-20px -20px 14px; padding:10px 14px; background:#fff; border-bottom:1px solid var(--bb-line);}
+  .modal-head-title{font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--bb-ink-muted);}
+  .modal-x{background:var(--bb-black); color:#F3EEE2; border:0; border-radius:8px; padding:8px 14px; font-size:12.5px; font-weight:700; cursor:pointer; min-height:36px;}
+  #detailModalBody .card2, #infoModalBody .card2{border:0 !important; box-shadow:none !important; padding:0 !important; background:transparent !important; margin-bottom:0 !important; border-radius:0 !important;}
+  #detailModalBody img, #infoModalBody img{cursor:zoom-in;}
+  #detailModalBackdrop{z-index:250;}
+  #lightbox{display:none; position:fixed; inset:0; z-index:400; background:rgba(0,0,0,0.92); align-items:center; justify-content:center; padding:10px; cursor:zoom-out; touch-action:pinch-zoom;}
+  #lightbox.open{display:flex;}
+  #lightbox img{max-width:100%; max-height:100%; object-fit:contain; border-radius:6px;}
+  #lightbox .lb-hint{position:absolute; top:10px; right:14px; color:#F3EEE2; font-size:12px; opacity:.8;}
   .modal-total{font-family:'IBM Plex Mono', monospace; font-size:15px; font-weight:700; text-align:right; padding-top:8px; border-top:1px solid var(--bb-line); margin-top:6px;}
   .icon-btn{background:#fff; border:1px solid var(--bb-line); border-radius:6px; padding:6px 9px; font-size:11.5px; line-height:1; cursor:pointer; color:var(--bb-ink-muted); flex-shrink:0; white-space:nowrap;}
   .icon-btn-delete{background:#fff; border:1.5px solid var(--bb-rust); border-radius:8px; width:38px; height:38px; padding:0; display:flex; align-items:center; justify-content:center; font-size:15px; cursor:pointer; color:var(--bb-rust); flex-shrink:0; font-weight:700; box-sizing:border-box;}
@@ -256,10 +267,49 @@
     document.getElementById('infoModalTitle').textContent = title;
     document.getElementById('infoModalBody').innerHTML = bodyHtml;
     document.getElementById('infoModalBackdrop').classList.add('open');
+    syncScrollLock();
   }
   function closeInfoModal(){
     document.getElementById('infoModalBackdrop').classList.remove('open');
+    syncScrollLock();
   }
+
+  // ---------- Pop-up for working on one entry (approval, recount lookup) ----------
+  // Everything that used to open "at the bottom of the page" now renders into
+  // this pop-up. It deliberately does NOT close on an outside tap or Esc, so a
+  // half-typed breakdown can't be lost by accident -- use the Close button.
+  function detailBody(){
+    const bd = document.getElementById('detailModalBackdrop');
+    bd.classList.add('open');
+    syncScrollLock();
+    return document.getElementById('detailModalBody');
+  }
+  function closeDetailModal(){
+    const bd = document.getElementById('detailModalBackdrop'), body = document.getElementById('detailModalBody');
+    if(bd) bd.classList.remove('open');
+    if(body) body.innerHTML = '';
+    selectedApprovalGrn = null;
+    syncScrollLock();
+  }
+  function syncScrollLock(){
+    const anyOpen = ['detailModalBackdrop','infoModalBackdrop'].some(id => { const el = document.getElementById(id); return el && el.classList.contains('open'); });
+    document.body.style.overflow = anyOpen ? 'hidden' : '';
+  }
+  // Tap a slip photo inside any pop-up to see it full screen (pinch to zoom on a phone).
+  document.addEventListener('click', function(e){
+    const t = e.target;
+    if(t && t.tagName === 'IMG' && t.closest && t.closest('#detailModalBody, #infoModalBody')){
+      document.getElementById('lightboxImg').src = t.src;
+      document.getElementById('lightbox').classList.add('open');
+    }
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    const lb = document.getElementById('lightbox');
+    if(lb.classList.contains('open')){ lb.classList.remove('open'); return; }
+    if(document.getElementById('modalBackdrop').classList.contains('open')) return;   // confirm dialogs keep their own buttons
+    if(document.getElementById('infoModalBackdrop').classList.contains('open')) closeInfoModal();
+  });
 
   // Click-through from any ledger row back to the original evidence —
   // the photo, who approved it and when, and the SKU breakdown/recount
@@ -624,7 +674,7 @@
         ${(posted||[]).length===0 ? '<div class="empty">Nothing posted yet.</div>' : posted.map(g => {
           const flagCount = (flags||[]).filter(f => f.grn_id === g.id).length;
           return `
-            <div class="list-item">
+            <div class="list-item" style="cursor:pointer;" onclick="openLedgerEntryDetail('${g.id}')">
               <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
               <div class="meta">${g.receiving_book_ref || 'no bill no'} · received ${fmtDate(g.entry_date)} ${flagCount ? ' · '+flagCount+' variance flag(s)' : ' · clean'}${g.grn_type==='stock' ? (g.shopify_synced ? ' · synced to Shopify' : ' · not yet synced') : ''}</div>
             </div>`;
@@ -1415,7 +1465,6 @@
             </div>
           `).join('')}
         </div>
-        <div id="historyDetailArea" style="margin-top:14px;"></div>
       </div>
     `;
   }
@@ -1428,11 +1477,10 @@
   }
 
   async function openHistoryDetail(grnId){
-    const area = document.getElementById('historyDetailArea');
-    area.innerHTML = '<div class="loading">Loading…</div>';
+    showInfoModal('Loading…', '<div class="loading">Loading…</div>');
 
     const { data: grn, error } = await sb.from('grn').select('*').eq('id', grnId).single();
-    if(error){ area.innerHTML = `<div class="empty">${error.message}</div>`; return; }
+    if(error){ showInfoModal('Error', `<div class="empty">${error.message}</div>`); return; }
 
     const [{ data: recvLines }, { data: countedLines }] = await Promise.all([
       sb.from('grn_receiving_lines').select('base_item_code, quantity').eq('grn_id', grnId),
@@ -1454,9 +1502,8 @@
       countedTotals[label] = (countedTotals[label]||0) + Number(l.counted_quantity);
     });
 
-    area.innerHTML = `
-      <div class="card2" style="background:var(--bb-bg);">
-        <h3>${vendorName(grn.vendor_id)}</h3>
+    showInfoModal(vendorName(grn.vendor_id), `
+      <div class="card2">
         <p class="section-note">${grn.receiving_book_ref||'no bill no'} · ${fmtDate(grn.entry_date || grn.created_at)} · logged by ${userName(grn.created_by)} · status: ${friendlyGrnStatus(grn)}</p>
         ${grn.grn_type === 'stock' && grn.total_quantity_reported ? `<div class="modal-total">Total Quantity Reported: ${grn.total_quantity_reported}</div>` : ''}
         ${photoHtml}
@@ -1466,7 +1513,7 @@
           : (grn.grn_type === 'stock' ? '<div class="empty">Awaiting SKU breakdown from the approver.</div>' : '<div class="empty">Materials delivery — no code-level lines.</div>')}
         ${Object.keys(countedTotals).length ? `<h4>Scanned</h4><div class="table-scroll"><table><tr><th>SKU</th><th>Qty</th></tr>${Object.entries(countedTotals).map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table></div>` : ''}
       </div>
-    `;
+    `);
   }
 
   async function renderPendingList(){
@@ -2091,10 +2138,10 @@
           <span class="fchip ${discFilter==='resolved'?'active':''}" onclick="discFilter='resolved'; renderDiscrepancies();">Resolved</span>
         </div>
         ${flags.length===0 ? '<div class="empty">Nothing here.</div>' : flags.map(f => `
-          <div class="list-item">
+          <div class="list-item" style="cursor:pointer;" onclick="openLedgerEntryDetail('${f.grn_id}')">
             <div class="top"><b>${flagVendorName(f)} · ${keyOf(f)}</b><span class="badge ${f.status==='open'?'open':'resolved'}">${f.status}</span></div>
             <div class="meta">${f.quantity_a} to ${f.quantity_b} (${f.variance>0?'+':''}${f.variance}) · reason: ${f.reason||'—'} · ${fmtDate(f.flagged_at)} · flagged by ${userName(f.flagged_by)}</div>
-            ${f.status!=='open' ? `<div class="meta">Resolved by ${userName(f.resolved_by)} · ${f.resolution_notes||''}</div>` : `<button class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="resolveDiscrepancy('${f.id}')">Resolve</button>`}
+            ${f.status!=='open' ? `<div class="meta">Resolved by ${userName(f.resolved_by)} · ${f.resolution_notes||''}</div>` : `<button class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="event.stopPropagation(); resolveDiscrepancy('${f.id}')">Resolve</button>`}
           </div>
         `).join('')}
       </div>
@@ -2123,6 +2170,7 @@
   }
 
   async function renderApprover(){
+    closeDetailModal();   // every action that refreshes the queue also dismisses the entry pop-up
     const el = document.getElementById('panel-approver');
     el.innerHTML = '<div class="loading">Loading...</div>';
     const [{ data: queue, error: e1 }, { data: recountQueue, error: e2 }, { data: correctionRequests, error: e3 }, { data: stockOutQueue, error: e4 }] = await Promise.all([
@@ -2219,13 +2267,11 @@
         </div>
         <div id="lookupResults" style="margin-top:10px;"></div>
       </div>
-      <div class="grid2">
-        <div class="card2">
-          <h3>Approval Queue</h3>
-          <div id="queueList"></div>
-          ${(recountQueue||[]).length ? '<h4 style="margin-top:16px;">Awaiting Recount Reconciliation</h4><div id="recountQueueList"></div>' : ''}
-        </div>
-        <div id="approvalDetail"><div class="card2"><div class="empty">Select an item from the queue.</div></div></div>
+      <div class="card2">
+        <h3>Approval Queue</h3>
+        <p class="section-note">Tap an entry to open its slip photo and details.</p>
+        <div id="queueList"></div>
+        ${(recountQueue||[]).length ? '<h4 style="margin-top:16px;">Awaiting Recount Reconciliation</h4><div id="recountQueueList"></div>' : ''}
       </div>
     `;
     const queueList = document.getElementById('queueList');
@@ -2260,8 +2306,8 @@
   }
 
   async function openApprovalDetail(grnId){
+    const el = detailBody();
     selectedApprovalGrn = grnId;
-    const el = document.getElementById('approvalDetail');
     el.innerHTML = '<div class="card2"><div class="loading">Loading...</div></div>';
 
     const { data: grn, error } = await sb.from('grn').select('*').eq('id', grnId).single();
@@ -2312,7 +2358,7 @@
 
   function renderBreakdownEntryForm(grn, photoHtml, existingLines, isEdit){
     breakdownRowCount = 0;
-    document.getElementById('approvalDetail').innerHTML = `
+    detailBody().innerHTML = `
       <div class="card2">
         <h3>${vendorName(grn.vendor_id)}</h3>
         <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">${grn.receiving_book_ref||'no bill no'} . stock . logged by ${userName(grn.created_by)}</div>
@@ -2495,7 +2541,7 @@
       breakdownHtml = `<div class="table-scroll"><table><tr><th>Item</th><th>Qty</th></tr>${Object.keys(totals).map(mid => `<tr><td>${materialName(mid)}</td><td>${totals[mid]}</td></tr>`).join('')}</table></div>`;
     }
 
-    document.getElementById('approvalDetail').innerHTML = `
+    detailBody().innerHTML = `
       <div class="card2">
         <h3>${vendorName(grn.vendor_id)}</h3>
         <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">${grn.receiving_book_ref||'no bill no'} . ${grn.grn_type} . logged by ${userName(grn.created_by)}</div>
@@ -2580,7 +2626,7 @@
       `;}).join('')}
     ` : '';
 
-    document.getElementById('approvalDetail').innerHTML = `
+    detailBody().innerHTML = `
       <div class="card2">
         <h3>${vendorName(grn.vendor_id)} — Reconciliation</h3>
         <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">${grn.receiving_book_ref||'no bill no'} . already posted . recounted by ${userName(grn.details_entered_by)}</div>
@@ -2681,7 +2727,7 @@
   }
 
   async function openDeliveryLookupDetail(grnId){
-    const resultsEl = document.getElementById('lookupResults');
+    const resultsEl = detailBody();
     resultsEl.innerHTML = '<div class="loading">Loading…</div>';
 
     const { data: grn, error } = await sb.from('grn').select('*').eq('id', grnId).single();
@@ -2712,7 +2758,6 @@
     resultsEl.innerHTML = `
       <div class="card2" style="background:var(--bb-bg);">
         <h3>${vendorName(grn.vendor_id)} — ${grn.receiving_book_ref||'no bill no'}</h3>
-        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('lookupResults').innerHTML='';">← Back to results</button>
         ${photoHtml}
         <p class="section-note">Adjustments add a new correction line — nothing is deleted or overwritten, so the original scan is always still there.</p>
         <div class="table-scroll"><table><tr><th>Code</th><th>Book</th><th>Recounted</th><th>Δ</th><th></th></tr>${tableRows}</table></div>
@@ -2817,7 +2862,7 @@
         ? 'Deleted — this had already posted, so a reversal was recorded in the Ledger to cancel it out. Nothing was erased.'
         : 'Deleted.');
       if(returnTo === 'approver') await renderApprover();
-      else if(returnTo === 'lookup') document.getElementById('lookupResults').innerHTML = '';
+      else if(returnTo === 'lookup'){ closeDetailModal(); await searchDeliveries(); }
       else await renderBoy();
     } catch(err) {
       alert('Something went wrong: ' + err.message);
@@ -3561,8 +3606,8 @@
     }
   }
 </script>
-<div class="modal-backdrop" id="infoModalBackdrop">
-  <div class="modal-box">
+<div class="modal-backdrop" id="infoModalBackdrop" onclick="if(event.target===this) closeInfoModal()">
+  <div class="modal-box modal-wide">
     <h3 id="infoModalTitle"></h3>
     <div id="infoModalBody"></div>
     <div class="modal-actions">
@@ -3570,6 +3615,13 @@
     </div>
   </div>
 </div>
+<div class="modal-backdrop" id="detailModalBackdrop">
+  <div class="modal-box modal-wide">
+    <div class="modal-head"><span class="modal-head-title">Delivery details</span><button class="modal-x" onclick="closeDetailModal()">✕ Close</button></div>
+    <div id="detailModalBody"></div>
+  </div>
+</div>
+<div id="lightbox" onclick="this.classList.remove('open')"><span class="lb-hint">tap to close</span><img id="lightboxImg" alt="Slip photo"></div>
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal-box">
     <h3 id="modalTitle"></h3>
