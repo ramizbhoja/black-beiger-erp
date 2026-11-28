@@ -2169,6 +2169,35 @@
     return count || 0;
   }
 
+  // ---- OMS tag (2026-11-28): tiny grey note on stock entries: has this delivery been uploaded to Shopify through OMS? Read only; if anything fails nothing is shown.
+  async function omsTagFetch(ids){
+    try{
+      if(!ids || !ids.length) return null;
+      const { data, error } = await sb.from('oms_stock_links').select('grn_id, oms_batch_no, group_diff').in('grn_id', ids);
+      if(error || !data) return null;
+      const map = {};
+      data.forEach(r => { (map[r.grn_id] = map[r.grn_id] || []).push(r); });
+      return map;
+    }catch(e){ return null; }
+  }
+  function omsTagHtml(g, map){
+    if(!g || g.grn_type !== 'stock' || map === null || map === undefined) return '';
+    const l = map[g.id];
+    const base = 'font-size:11px; color:var(--bb-ink-muted); margin-left:4px;';
+    if(!l || !l.length) return `<span style="${base} opacity:.75;" title="Not linked to an OMS upload yet">· not on OMS yet</span>`;
+    const d = l[0].group_diff;
+    const txt = (d === null || d === undefined) ? 'on OMS' : 'on OMS ' + (d === 0 ? '0' : (d > 0 ? '+' : '−') + Math.abs(d));
+    const nums = l.map(x => String(x.oms_batch_no).split('|')[0]).join(', ');
+    return `<span style="${base}" title="Uploaded on OMS: ${nums}. The figure is OMS minus this entry (for the whole linked group).">· ${txt}</span>`;
+  }
+  async function omsTagFill(grn){
+    try{
+      const el = document.getElementById('omsTagSlot'); if(!el || !grn) return;
+      const map = await omsTagFetch([grn.id]);
+      el.innerHTML = omsTagHtml(grn, map);
+    }catch(e){}
+  }
+
   async function renderApprover(){
     closeDetailModal();   // every action that refreshes the queue also dismisses the entry pop-up
     const el = document.getElementById('panel-approver');
@@ -2277,6 +2306,7 @@
     const queueList = document.getElementById('queueList');
     if(!queue || queue.length === 0){ queueList.innerHTML = '<div class="empty">Nothing pending.</div>'; }
     else {
+      const omsMap = await omsTagFetch(queue.map(g => g.id));
       queueList.innerHTML = (await Promise.all(queue.map(async g => {
         let statusLabel;
         if(g.grn_type === 'stock'){
@@ -2290,7 +2320,7 @@
         }
         return `<div class="list-item" style="cursor:pointer;" onclick="openApprovalDetail('${g.id}')">
           <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
-          <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)}${g.grn_type==='stock' && g.total_quantity_reported ? ' · total: '+g.total_quantity_reported : ''} . ${statusLabel}</div>
+          <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)}${g.grn_type==='stock' && g.total_quantity_reported ? ' · total: '+g.total_quantity_reported : ''} . ${statusLabel}${omsTagHtml(g, omsMap)}</div>
         </div>`;
       }))).join('');
     }
@@ -2361,7 +2391,7 @@
     detailBody().innerHTML = `
       <div class="card2">
         <h3>${vendorName(grn.vendor_id)}</h3>
-        <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">${grn.receiving_book_ref||'no bill no'} . stock . logged by ${userName(grn.created_by)}</div>
+        <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">${grn.receiving_book_ref||'no bill no'} . stock . logged by ${userName(grn.created_by)}<span id="omsTagSlot"></span></div>
         ${photoHtml}
         <div class="list-item" style="cursor:default;">Boy reported total: <b>${grn.total_quantity_reported}</b> — enter the SKU breakdown from the photo above. It must add up to this number exactly.</div>
         <h4>${isEdit ? 'Edit SKU Breakdown' : 'SKU Breakdown'}</h4>
@@ -2384,6 +2414,7 @@
       for(let i=0; i<4; i++) addBreakdownRow();
     }
     updateBreakdownTotal();
+    omsTagFill(grn);
   }
 
   function addBreakdownRow(prefillCode, prefillQty){
@@ -2544,7 +2575,7 @@
     detailBody().innerHTML = `
       <div class="card2">
         <h3>${vendorName(grn.vendor_id)}</h3>
-        <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">${grn.receiving_book_ref||'no bill no'} . ${grn.grn_type} . logged by ${userName(grn.created_by)}</div>
+        <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">${grn.receiving_book_ref||'no bill no'} . ${grn.grn_type} . logged by ${userName(grn.created_by)}<span id="omsTagSlot"></span></div>
         ${sameUser ? '<div class="list-item" style="border-color:var(--bb-rust); background:#FCF5F2;">You logged or physically counted this entry - a teammate needs to approve it, not you.</div>' : ''}
         <div class="list-item" style="cursor:default;">Approval ${nextStep} of ${required}${isFinal ? ' - this click posts to the ledger' : ' - one more approval needed after this'}</div>
         ${photoHtml}
@@ -2557,6 +2588,7 @@
         <button class="btn btn-secondary btn-block" style="margin-top:8px; color:var(--bb-rust); border-color:var(--bb-rust);" onclick="voidDelivery('${grnId}', 'approver')">Delete This Delivery</button>
       </div>
     `;
+    omsTagFill(grn);
   }
 
   async function approveGrnLive(grnId){
