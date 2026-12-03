@@ -508,6 +508,7 @@
     if(!profile){ showError('Your login works, but no profile is set up for you yet — ask the admin to add you.'); await sb.auth.signOut(); resetLoginBtn(); return; }
 
     me = profile;
+    boySub = 'log';   // always start on Log Delivery
     document.getElementById('loginWrap').style.display = 'none';
     document.getElementById('appShell').style.display = 'flex';
     document.getElementById('footWho').textContent = me.full_name;
@@ -722,7 +723,7 @@
     stock_out_voided: 'Stock Out Voided (Reversal)',
     vendor_return_fresh: 'Stock Out — New Stock Defective',
     vendor_return_customer: 'Stock Out — Replacement Defective',
-    vendor_return_back: 'Vendor Repair (stock came back)',
+    vendor_return_back: 'Repair Received (stock came back)',
     vendor_return_adjust: 'Return Adjustment',
     vendor_return_voided: 'Return Voided (Reversal)',
   };
@@ -1024,19 +1025,23 @@
 
   async function renderBoy(){
     const el = document.getElementById('panel-boy');
-    const canBulk = me.role === 'owner' || me.role === 'admin' || me.role === 'warehouse_boy';
+    const isOwnerSide = me.role === 'owner' || me.role === 'admin';
+    const canBulk = isOwnerSide;
+    // The warehouse boy no longer does a physical recount in the ERP (OMS matches the Excel), so
+    // Add Details / Bulk Finalize are for owner/admin only. A materials delivery still lands on Add Details.
+    if(!isOwnerSide && (boySub === 'bulk')) boySub = 'log';
     el.innerHTML = `
       <div class="subtabs">
-        <button class="subtab ${boySub==='log'?'active':''}" onclick="setBoySub('log')">1. Log Delivery</button>
-        <button class="subtab ${boySub==='detail'?'active':''}" onclick="setBoySub('detail')">2. Add Details</button>
-        <button class="subtab in-tab ${boySub==='repair'?'active':''}" onclick="setBoySub('repair')">Vendor Repair</button>
+        <button class="subtab ${boySub==='log'?'active':''}" onclick="setBoySub('log')">Log Delivery</button>
         <button class="subtab ${boySub==='history'?'active':''}" onclick="setBoySub('history')">History</button>
-        ${canBulk ? `<button class="subtab ${boySub==='bulk'?'active':''}" onclick="setBoySub('bulk')">Bulk Finalize</button>` : ''}
         <button class="subtab out-tab ${boySub==='stockout'?'active':''}" onclick="setBoySub('stockout')">Stock Out</button>
+        <button class="subtab in-tab ${boySub==='repair'?'active':''}" onclick="setBoySub('repair')">Repair Received</button>
+        ${isOwnerSide ? `<button class="subtab ${boySub==='detail'?'active':''}" onclick="setBoySub('detail')">Add Details</button>` : ''}
+        ${canBulk ? `<button class="subtab ${boySub==='bulk'?'active':''}" onclick="setBoySub('bulk')">Bulk Finalize</button>` : ''}
       </div>
-      <div class="grid2">
+      <div class="grid2" id="boyGrid" style="grid-template-columns:1fr;">
         <div id="boyFormArea"><div class="loading">Loading…</div></div>
-        <div class="card2"><h3>Waiting on details</h3><div id="pendingList"><div class="loading">Loading…</div></div></div>
+        <div class="card2" id="pendingCard" style="display:none;"><h3>Waiting on details</h3><div id="pendingList"><div class="loading">Loading…</div></div></div>
       </div>
     `;
     if(boySub === 'log') renderLogDeliveryForm();
@@ -1568,6 +1573,10 @@
     const container = document.getElementById('pendingList');
     if(e1 || e2 || e3){ container.innerHTML = `<div class="empty">Could not load: ${(e1||e2||e3).message}</div>`; return; }
     const pending = [...(intakeData||[]), ...(recountData||[]), ...(earlyData||[])];
+    // Only show this box when something is really waiting (e.g. a delivery sent back); otherwise the form gets the whole screen.
+    const card = document.getElementById('pendingCard'), grid = document.getElementById('boyGrid');
+    if(card) card.style.display = pending.length ? '' : 'none';
+    if(grid) grid.style.gridTemplateColumns = pending.length ? '' : '1fr';
 
     container.innerHTML = pending.length === 0 ? '<div class="empty">Nothing waiting.</div>' : pending.map(g => {
       const rejected = !!g.rejection_reason && g.status === 'intake';
@@ -2318,12 +2327,12 @@
       ${correctionsHtml}
       <div class="card2 accent-stockout">
         <h3>Vendor Returns &amp; Repairs</h3>
-        <p class="section-note">New stock defective, replacement defective, and vendor repair coming back. Tap one to read the slip, enter the SKU breakdown and approve.</p>
+        <p class="section-note">New stock defective, replacement defective, and repair received coming back. Tap one to read the slip, enter the SKU breakdown and approve.</p>
         <h4>Waiting for you</h4>
         <div id="rtPendingList"><div class="loading">Loading…</div></div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
           <button class="btn btn-secondary btn-sm" style="border-color:#C0392B; color:#C0392B;" onclick="openReturnLogModal()">+ Log Stock Out</button>
-          <button class="btn btn-secondary btn-sm" style="border-color:#2E8B4E; color:#1E6B34;" onclick="openReturnLogModal('repair')">+ Log Vendor Repair</button>
+          <button class="btn btn-secondary btn-sm" style="border-color:#2E8B4E; color:#1E6B34;" onclick="openReturnLogModal('repair')">+ Log Repair Received</button>
         </div>
         <h4 style="margin-top:16px;">Still with the vendor</h4>
         <div id="rtOpenList"></div>
@@ -2811,7 +2820,7 @@
 
     resultsEl.innerHTML = data.map(g => `
       <div class="list-item" style="cursor:pointer;" onclick="openDeliveryLookupDetail('${g.id}')">
-        <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge stock">${g.recount_status}</span></div>
+        <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge stock">${String(g.recount_status).replace('_',' ')}</span></div>
         <div class="meta">${g.receiving_book_ref||'no bill no'} · received ${fmtDate(g.entry_date)}</div>
       </div>
     `).join('');
@@ -3018,12 +3027,12 @@
     await Promise.all([rtFillRecent(), renderStockOutList(prefix)]);
   }
 
-  // Vendor Repair screen (boy tab): stock coming IN from the vendor after being fixed.
+  // Repair Received screen (boy tab): stock coming IN from the vendor after being fixed.
   async function renderRepairPanel(){
     const area = document.getElementById('boyFormArea'); if(!area) return;
     rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtRecentTypes = ['repair_back'];
     area.innerHTML = `<div id="rtMain"></div>
-      <div class="card2"><h3>Recent Vendor Repair</h3><div id="rtRecentList"><div class="loading">Loading…</div></div></div>`;
+      <div class="card2"><h3>Recent Repair Received</h3><div id="rtRecentList"><div class="loading">Loading…</div></div></div>`;
     rtPick('repair_back');
     await rtFillRecent();
   }
@@ -3407,7 +3416,7 @@
   const RT_TYPES = {
     fresh_fault:     { label:'New stock defective',  who:'The vendor gave us new stock and it has a fault. We send it back to be fixed.' },
     customer_defect: { label:'Replacement defective', who:'Customers sent parcels back with a fault. Many designs are mixed together. The vendor takes them.' },
-    repair_back:     { label:'Vendor repair',         who:'Repaired stock is coming back IN from the vendor.' },
+    repair_back:     { label:'Repair received',        who:'Repaired stock is coming back IN from the vendor.' },
     adjustment:      { label:'Adjustment',       who:'Agreed with the vendor later.' },
   };
   const RT_OUTCOMES = {
@@ -3514,7 +3523,7 @@
     const notePh = type === 'fresh_fault' ? 'e.g. LS1078 heel glue coming off' : '';
     rtMain().innerHTML = `
       <div class="card2 ${type === 'repair_back' ? 'accent-repair' : 'accent-stockout'}">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">${type === 'repair_back' ? '<h3 style="margin:0;">VENDOR REPAIR</h3>' : rtBadge(type, true)}${type === 'repair_back' ? '' : '<button type="button" class="icon-btn rt-back" onclick="rtShowChoice()">← Change</button>'}</div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">${type === 'repair_back' ? '<h3 style="margin:0;">REPAIR RECEIVED</h3>' : rtBadge(type, true)}${type === 'repair_back' ? '' : '<button type="button" class="icon-btn rt-back" onclick="rtShowChoice()">← Change</button>'}</div>
         <p class="section-note" style="margin-top:8px; font-size:13px;">${t.who}</p>
         <label>Vendor</label>
         <select id="rtVendor" onchange="rtVendorChanged()"><option value="">Select vendor</option>${vendorOpts}</select>
