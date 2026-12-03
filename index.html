@@ -145,6 +145,17 @@
   .rt-choice.fresh_fault{border-left-color:#C8661E;}
   .rt-choice.customer_defect{border-left-color:#2F6DB5;}
   .rt-choice.repair_back{border-left-color:#2E8B4E;}
+  .rt-choice.damage_scrap{border-left-color:#8A7A5A;}
+  .badge.rt-damage_scrap{background:#EEE8DA; color:#6B5B3A;}
+  .subtab.out-tab{border-color:#C0392B; color:#C0392B;}
+  .subtab.out-tab.active{background:#C0392B; border-color:#C0392B; color:#fff;}
+  .subtab.in-tab{border-color:#2E8B4E; color:#1E6B34;}
+  .subtab.in-tab.active{background:#2E8B4E; border-color:#2E8B4E; color:#fff;}
+  .card2.accent-repair{border-top:3px solid #2E8B4E;}
+  .subtab{min-height:44px;}
+  .rt-back{min-height:44px; padding:8px 16px !important; font-size:13px !important; font-weight:700;}
+  .app-shell.focused .rt-back{padding:8px 16px !important; font-size:13px !important;}
+  .rt-choice{min-height:88px;}
   .dyn-field-label{font-size:13px; text-transform:uppercase; color:var(--bb-ink); font-weight:700; margin-bottom:3px; letter-spacing:0.03em;}
   .rr-code, .rr-qty{height:38px; box-sizing:border-box;}
   .rr-code, .rr-qty{padding:6px 8px !important;}
@@ -707,11 +718,11 @@
     breakdown_correction: 'Breakdown Correction',
     breakdown_correction_reversal: 'Correction Reversal',
     vendor_return: 'Vendor Return',
-    damage_writeoff: 'Damage Write-off',
+    damage_writeoff: 'Damage Scrap',
     stock_out_voided: 'Stock Out Voided (Reversal)',
-    vendor_return_fresh: 'Return — New Stock Fault',
-    vendor_return_customer: 'Return — Customer Returns',
-    vendor_return_back: 'Stock Came Back From Vendor',
+    vendor_return_fresh: 'Stock Out — New Stock Defective',
+    vendor_return_customer: 'Stock Out — Replacement Defective',
+    vendor_return_back: 'Vendor Repair (stock came back)',
     vendor_return_adjust: 'Return Adjustment',
     vendor_return_voided: 'Return Voided (Reversal)',
   };
@@ -1018,10 +1029,10 @@
       <div class="subtabs">
         <button class="subtab ${boySub==='log'?'active':''}" onclick="setBoySub('log')">1. Log Delivery</button>
         <button class="subtab ${boySub==='detail'?'active':''}" onclick="setBoySub('detail')">2. Add Details</button>
+        <button class="subtab in-tab ${boySub==='repair'?'active':''}" onclick="setBoySub('repair')">Vendor Repair</button>
         <button class="subtab ${boySub==='history'?'active':''}" onclick="setBoySub('history')">History</button>
         ${canBulk ? `<button class="subtab ${boySub==='bulk'?'active':''}" onclick="setBoySub('bulk')">Bulk Finalize</button>` : ''}
-        <button class="subtab ${boySub==='returns'?'active':''}" onclick="setBoySub('returns')">Returns</button>
-        <button class="subtab ${boySub==='stockout'?'active':''}" onclick="setBoySub('stockout')">Stock Out</button>
+        <button class="subtab out-tab ${boySub==='stockout'?'active':''}" onclick="setBoySub('stockout')">Stock Out</button>
       </div>
       <div class="grid2">
         <div id="boyFormArea"><div class="loading">Loading…</div></div>
@@ -1031,7 +1042,7 @@
     if(boySub === 'log') renderLogDeliveryForm();
     else if(boySub === 'bulk' && canBulk) await renderBulkFinalizeForm();
     else if(boySub === 'history') await renderHistoryForm();
-    else if(boySub === 'returns') await renderReturnsPanel();
+    else if(boySub === 'repair') await renderRepairPanel();
     else if(boySub === 'stockout') await renderStockOutPanel('boyFormArea', 'boySO');
     else await renderAddDetailsForm();
     await renderPendingList();
@@ -2282,20 +2293,20 @@
 
     const stockOutQueueHtml = (stockOutQueue && stockOutQueue.length) ? `
       <div class="card2">
-        <h3>Pending Stock Out</h3>
-        <p class="section-note">Vendor returns and damage write-offs logged by a teammate. A different person must approve before this posts to the Ledger.</p>
+        <h3>Pending Damage Scrap</h3>
+        <p class="section-note">Broken or lost stock logged by a teammate. A different person must approve it. It is only recorded — it does NOT change the vendor ledger.</p>
         ${stockOutQueue.map(r => {
           const sameUser = me.id === r.logged_by;
           const mat = refData.materials.find(m => m.id === r.material_id);
           return `
           <div class="list-item">
-            <div class="top"><b>${r.base_item_code}${mat && mat.sku ? ' ('+mat.sku+')' : ''}</b><span class="badge ${r.category}">${r.category === 'vendor_return' ? 'Vendor Return' : 'Damage Write-off'}</span></div>
+            <div class="top"><b>${r.base_item_code}${mat && mat.sku ? ' ('+mat.sku+')' : ''}</b><span class="badge ${r.category}">${r.category === 'vendor_return' ? 'Vendor Return' : 'Damage Scrap'}</span></div>
             <div class="meta">${r.vendor_id ? vendorName(r.vendor_id) + ' · ' : ''}${r.quantity} units · logged by ${userName(r.logged_by)}</div>
             <div class="meta">"${r.reason}"</div>
             ${sameUser ? '<div class="meta" style="color:var(--bb-rust);">You logged this — a teammate needs to review it.</div>' : `
               <div style="display:flex; gap:8px; margin-top:8px;">
                 <button class="btn" style="background:transparent; border:1.5px solid var(--bb-rust); color:var(--bb-rust);" onclick="reviewStockOut('${r.id}', false)">Reject</button>
-                <button class="btn" style="background:var(--bb-sage); color:#fff;" onclick="reviewStockOut('${r.id}', true)">Approve & Post to Ledger</button>
+                <button class="btn" style="background:var(--bb-sage); color:#fff;" onclick="reviewStockOut('${r.id}', true)">Approve Scrap</button>
               </div>
             `}
           </div>`;
@@ -2306,22 +2317,18 @@
     el.innerHTML = `
       ${correctionsHtml}
       <div class="card2 accent-stockout">
-        <h3>Returns to Vendors</h3>
-        <p class="section-note">New-stock faults, customer returns, and stock coming back. Tap one to read the slip, enter the SKU breakdown and approve.</p>
+        <h3>Vendor Returns &amp; Repairs</h3>
+        <p class="section-note">New stock defective, replacement defective, and vendor repair coming back. Tap one to read the slip, enter the SKU breakdown and approve.</p>
         <h4>Waiting for you</h4>
         <div id="rtPendingList"><div class="loading">Loading…</div></div>
-        <button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="openReturnLogModal()">+ Log a Return</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+          <button class="btn btn-secondary btn-sm" style="border-color:#C0392B; color:#C0392B;" onclick="openReturnLogModal()">+ Log Stock Out</button>
+          <button class="btn btn-secondary btn-sm" style="border-color:#2E8B4E; color:#1E6B34;" onclick="openReturnLogModal('repair')">+ Log Vendor Repair</button>
+        </div>
         <h4 style="margin-top:16px;">Still with the vendor</h4>
         <div id="rtOpenList"></div>
       </div>
       ${stockOutQueueHtml}
-      <div class="card2 accent-stockout">
-        <h3>Stock Out</h3>
-        <button class="btn btn-secondary btn-sm" id="apprSOToggleBtn" onclick="toggleStockOutForm()">+ Log Damage Write-off</button>
-        <div id="apprSOFormArea" style="display:none; margin-top:12px;">
-          ${stockOutFormHtml('apprSO')}
-        </div>
-      </div>
       <div class="card2">
         <h3>New SKU</h3>
         <button class="btn btn-secondary btn-sm" id="newSkuToggleBtn" onclick="toggleNewSkuForm()">+ Add New SKU</button>
@@ -2989,47 +2996,36 @@
       <label>Quantity</label>
       <input type="number" id="${prefix}Qty" placeholder="e.g. 3" min="1">
       <label>Reason</label>
-      <input type="text" id="${prefix}Reason" placeholder="e.g. vendor sent wrong color, sending back">
+      <input type="text" id="${prefix}Reason" placeholder="e.g. water damage in the godown">
       <label>Photo (optional)</label>
       <input type="file" accept="image/*" capture="environment" id="${prefix}Photo">
       <button class="btn btn-primary btn-sm" style="margin-top:6px;" id="${prefix}SubmitBtn" onclick="submitStockOut('${prefix}')">Submit for Approval</button>
-      <p class="section-note">This needs a different teammate's approval before it posts to the Ledger — never linked to a specific original delivery, just the SKU and reason. Anything going back to a vendor goes on the Returns screen instead.</p>
+      <p class="section-note">A different teammate must approve this. It is only recorded — it does NOT change the vendor ledger. Stock going back to a vendor is not scrap: go back and choose New Stock Defective or Replacement Defective.</p>
     `;
   }
 
-  function toggleStockOutVendor(prefix){
-    const cat = document.getElementById(prefix+'Category');
-    const wrap = document.getElementById(prefix+'VendorWrap');
-    if(!cat || !wrap) return;
-    wrap.style.display = (cat.value === 'vendor_return') ? '' : 'none';
-  }
-
-  function toggleStockOutForm(){
-    const area = document.getElementById('apprSOFormArea');
-    const btn = document.getElementById('apprSOToggleBtn');
-    if(!area) return;
-    const isHidden = area.style.display === 'none';
-    area.style.display = isHidden ? 'block' : 'none';
-    if(btn) btn.textContent = isHidden ? '− Hide' : '+ Log Damage Write-off';
-    if(isHidden) toggleStockOutVendor('apprSO');
-  }
-
+  // Stock Out screen (boy tab): the three ways stock goes OUT. Two go to a vendor (and post to the
+  // vendor ledger after approvals); Damage Scrap is only recorded and never touches the ledger.
   async function renderStockOutPanel(containerId, prefix){
     const container = document.getElementById(containerId);
     if(!container) return;
+    rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtRecentTypes = ['fresh_fault','customer_defect'];
     container.innerHTML = `
-      <div class="card2 accent-stockout">
-        <h3>STOCK OUT</h3>
-        <p class="section-note">Log a damage write-off (stock that is broken or lost). Anything going back to a vendor goes on the Returns screen. This needs a different teammate's approval before it posts to the Ledger.</p>
-        ${stockOutFormHtml(prefix)}
-      </div>
-      <div class="card2">
-        <h3>Recent Entries</h3>
-        <div id="${prefix}List"><div class="loading">Loading…</div></div>
-      </div>
+      <div id="rtMain">${rtChoiceHtml()}</div>
+      <div class="card2"><h3>Recent Stock Out to vendors</h3><div id="rtRecentList"><div class="loading">Loading…</div></div></div>
+      <div class="card2"><h3>Recent Damage Scrap</h3><div id="${prefix}List"><div class="loading">Loading…</div></div></div>
     `;
-    toggleStockOutVendor(prefix);
-    await renderStockOutList(prefix);
+    await Promise.all([rtFillRecent(), renderStockOutList(prefix)]);
+  }
+
+  // Vendor Repair screen (boy tab): stock coming IN from the vendor after being fixed.
+  async function renderRepairPanel(){
+    const area = document.getElementById('boyFormArea'); if(!area) return;
+    rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtRecentTypes = ['repair_back'];
+    area.innerHTML = `<div id="rtMain"></div>
+      <div class="card2"><h3>Recent Vendor Repair</h3><div id="rtRecentList"><div class="loading">Loading…</div></div></div>`;
+    rtPick('repair_back');
+    await rtFillRecent();
   }
 
   async function renderStockOutList(prefix){
@@ -3046,7 +3042,7 @@
       return `
       <div class="list-item">
         <div class="top"><b>${r.base_item_code}</b><span class="badge ${badgeClass}">${statusLabel}</span></div>
-        <div class="meta">${r.category === 'vendor_return' ? 'Vendor Return' : 'Damage Write-off'}${r.vendor_id ? ' · ' + vendorName(r.vendor_id) : ''} · ${r.quantity} units</div>
+        <div class="meta">${r.category === 'vendor_return' ? 'Vendor Return' : 'Damage Scrap'}${r.vendor_id ? ' · ' + vendorName(r.vendor_id) : ''} · ${r.quantity} units</div>
         <div class="meta">"${r.reason}" — logged by ${userName(r.logged_by)}</div>
         ${r.status === 'rejected' && r.rejection_reason ? `<div class="meta" style="color:var(--bb-rust);">Rejected: "${r.rejection_reason}"</div>` : ''}
         ${r.voided_at ? `<div class="meta" style="color:var(--bb-rust);">Voided: "${r.void_reason}"</div>` : ''}
@@ -3057,8 +3053,7 @@
 
   async function submitStockOut(prefix){
     const category = document.getElementById(prefix+'Category').value;
-    const vendorSel = document.getElementById(prefix+'Vendor');
-    const vendorId = (category === 'vendor_return') ? (vendorSel.value || null) : null;
+    const vendorId = null;
     const code = document.getElementById(prefix+'Code').value;
     const size = document.getElementById(prefix+'Size').value;
     const qty = Number(document.getElementById(prefix+'Qty').value);
@@ -3066,7 +3061,6 @@
     const photoInput = document.getElementById(prefix+'Photo');
     const photoFile = photoInput && photoInput.files && photoInput.files[0];
 
-    if(category === 'vendor_return' && !vendorId){ alert('Select a vendor for a vendor return'); return; }
     if(!code){ alert('Select a SKU'); return; }
     if(!qty || qty <= 0){ alert('Enter a quantity greater than zero'); return; }
     if(!reason){ alert('Enter a reason'); return; }
@@ -3089,9 +3083,9 @@
         p_quantity: qty, p_reason: reason, p_logged_by: me.id, p_photo_path: photoPath
       });
       if(error){ alert('Could not log: ' + error.message); return; }
-      alert('Logged — this needs a different teammate to approve before it posts to the Ledger.');
+      alert('Logged — a different teammate must approve it. It does not change the vendor ledger.');
       if(prefix === 'boySO') await renderStockOutPanel('boyFormArea', 'boySO');
-      else { await renderApprover(); const area=document.getElementById('apprSOFormArea'); if(area) area.style.display='block'; const tbtn=document.getElementById('apprSOToggleBtn'); if(tbtn) tbtn.textContent='− Hide'; }
+      else { closeDetailModal(); await renderApprover(); }
     } catch(err) {
       alert('Something went wrong: ' + err.message);
     } finally {
@@ -3112,7 +3106,7 @@
         p_id: id, p_reviewer_id: me.id, p_approve: approve, p_rejection_reason: rejectionReason
       });
       if(error){ alert('Could not review: ' + error.message); return; }
-      alert(approve ? 'Approved — posted to the Ledger.' : 'Rejected.');
+      alert(approve ? (data && data.ledger_posted === false ? 'Approved — recorded. Nothing changes on the vendor ledger.' : 'Approved — posted to the Ledger.') : 'Rejected.');
       await renderApprover();
     } catch(err) {
       alert('Something went wrong: ' + err.message);
@@ -3411,9 +3405,9 @@
   // an approver enters the SKU breakdown from the photo -> two approvals -> posts to the Ledger.
   // All the checking lives in the database (migration 0028); these are just the screens.
   const RT_TYPES = {
-    fresh_fault:     { label:'New stock fault',  who:'The vendor gave us new stock and it has a fault. We send it back to be fixed.' },
-    customer_defect: { label:'Customer returns', who:'Customers sent parcels back with a fault. Many designs are mixed. The vendor takes the pile.' },
-    repair_back:     { label:'Came back',        who:'The vendor is bringing back stock we sent for fixing.' },
+    fresh_fault:     { label:'New stock defective',  who:'The vendor gave us new stock and it has a fault. We send it back to be fixed.' },
+    customer_defect: { label:'Replacement defective', who:'Customers sent parcels back with a fault. Many designs are mixed. The vendor takes the pile.' },
+    repair_back:     { label:'Vendor repair',         who:'Repaired stock is coming back IN from the vendor.' },
     adjustment:      { label:'Adjustment',       who:'Agreed with the vendor later.' },
   };
   const RT_OUTCOMES = {
@@ -3426,6 +3420,7 @@
   let rtMode = 'boy';              // 'boy' = boy tab, 'modal' = pop-up opened by an approver
   let rtChoice = null, rtParent = null, rtSlipBlob = null, rtPileBlob = null;
   let rtEditId = null, rtBanner = {}, rtCache = null, rtAdjRowCount = 0;
+  let rtRecentTypes = ['fresh_fault','customer_defect'];
 
   function rtEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function rtBadge(t, big){ const x = RT_TYPES[t]; return `<span class="badge rt-${t}"${big ? ' style="font-size:13px; padding:6px 12px;"' : ''}>${x ? x.label : rtEsc(t)}</span>`; }
@@ -3478,35 +3473,38 @@
   }
 
   // ----- boy tab -----
-  async function renderReturnsPanel(){
-    rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null;
-    const area = document.getElementById('boyFormArea'); if(!area) return;
-    area.innerHTML = `<div id="rtMain">${rtChoiceHtml()}</div>
-      <div class="card2"><h3>Recent returns</h3><div id="rtRecentList"><div class="loading">Loading…</div></div></div>`;
-    await rtFillRecent();
-  }
   function rtChoiceHtml(){
     return `<div class="card2 accent-stockout">
-      <h3>RETURNS</h3>
-      <p class="section-note" style="font-size:13px;">Something is going back to a vendor, or coming back from one. Tap the ONE that fits.</p>
+      <h3>STOCK OUT</h3>
+      <p class="section-note" style="font-size:13px;">Stock is going OUT. Tap the ONE that fits.</p>
       <button type="button" class="rt-choice fresh_fault" onclick="rtPick('fresh_fault')">
-        <b>① NEW STOCK IS BAD</b>
+        <b>① NEW STOCK DEFECTIVE</b>
         <span>Stock the vendor gave us has a fault (glue, stitching, size…). We know which designs. The vendor will fix it.</span>
         <small>Naya maal kharab nikla — vendor theek karega</small>
       </button>
       <button type="button" class="rt-choice customer_defect" onclick="rtPick('customer_defect')">
-        <b>② CUSTOMER SENT IT BACK</b>
+        <b>② REPLACEMENT DEFECTIVE</b>
         <span>Customers returned parcels with a fault. Many designs are mixed in the pile. The vendor takes the pile.</span>
         <small>Customer ka wapis aaya kharab maal — designs mix hain</small>
       </button>
-      <button type="button" class="rt-choice repair_back" onclick="rtPick('repair_back')">
-        <b>③ VENDOR BROUGHT IT BACK</b>
-        <span>The vendor is giving us back stock we sent for fixing.</span>
-        <small>Theek hokar vendor ne wapis diya</small>
+      <button type="button" class="rt-choice damage_scrap" onclick="rtScrapForm()">
+        <b>③ DAMAGE SCRAP</b>
+        <span>Broken or lost stock. It is NOT going to any vendor.</span>
+        <small>Toota ya gum maal — vendor ko nahi ja raha</small>
       </button>
     </div>`;
   }
   function rtShowChoice(){ rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; if(rtMain()) rtMain().innerHTML = rtChoiceHtml(); }
+  function rtScrapForm(){
+    rtChoice = 'damage_scrap';
+    const prefix = rtMode === 'boy' ? 'boySO' : 'apprSO';
+    rtMain().innerHTML = `
+      <div class="card2 accent-stockout">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><span class="badge rt-damage_scrap" style="font-size:13px; padding:6px 12px;">Damage scrap</span><button type="button" class="icon-btn rt-back" onclick="rtShowChoice()">← Change</button></div>
+        <p class="section-note" style="margin-top:8px; font-size:13px;">Broken or lost stock. It is NOT going to any vendor.</p>
+        ${stockOutFormHtml(prefix)}
+      </div>`;
+  }
 
   function rtPick(type){
     rtChoice = type; rtParent = null; rtSlipBlob = null; rtPileBlob = null;
@@ -3515,8 +3513,8 @@
     const noteLabel = type === 'fresh_fault' ? 'What is wrong? (a few words — must)' : 'Note (if any)';
     const notePh = type === 'fresh_fault' ? 'e.g. LS1078 heel glue coming off' : '';
     rtMain().innerHTML = `
-      <div class="card2 accent-stockout">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">${rtBadge(type, true)}<button type="button" class="icon-btn" onclick="rtShowChoice()">← Change</button></div>
+      <div class="card2 ${type === 'repair_back' ? 'accent-repair' : 'accent-stockout'}">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">${type === 'repair_back' ? '<h3 style="margin:0;">VENDOR REPAIR</h3>' : rtBadge(type, true)}${type === 'repair_back' ? '' : '<button type="button" class="icon-btn rt-back" onclick="rtShowChoice()">← Change</button>'}</div>
         <p class="section-note" style="margin-top:8px; font-size:13px;">${t.who}</p>
         <label>Vendor</label>
         <select id="rtVendor" onchange="rtVendorChanged()"><option value="">Select vendor</option>${vendorOpts}</select>
@@ -3613,7 +3611,7 @@
         p_slip_path: slipPath, p_extra_path: pilePath, p_remarks: remarks || null, p_parent_id: rtChoice === 'repair_back' ? rtParent : null
       });
       if(error){ alert('Could not send: ' + error.message); return; }
-      if(rtMode === 'boy'){ showInlineSuccess(() => renderReturnsPanel()); }
+      if(rtMode === 'boy'){ const wasRepair = rtChoice === 'repair_back'; showInlineSuccess(() => wasRepair ? renderRepairPanel() : renderStockOutPanel('boyFormArea', 'boySO')); }
       else { closeDetailModal(); alert('Sent — ' + data.ref_code + ' is waiting for approval.'); await renderApprover(); }
     }catch(err){
       alert('Something went wrong: ' + err.message + '. Nothing was sent — please try again.');
@@ -3625,7 +3623,7 @@
 
   async function rtFillRecent(){
     const el = document.getElementById('rtRecentList'); if(!el) return;
-    let q = sb.from('vendor_returns').select('*').order('created_at', { ascending:false }).limit(20);
+    let q = sb.from('vendor_returns').select('*').in('return_type', rtRecentTypes).order('created_at', { ascending:false }).limit(20);
     if(me.role === 'warehouse_boy') q = q.eq('created_by', me.id);
     const { data, error } = await q;
     if(error){ el.innerHTML = `<div class="empty">Could not load: ${rtEsc(error.message)}</div>`; return; }
@@ -3673,9 +3671,10 @@
       pendEl.innerHTML = `<div class="empty">Could not load: ${rtEsc(err.message)}</div>`; openEl.innerHTML = '';
     }
   }
-  function openReturnLogModal(){
+  function openReturnLogModal(kind){
     rtMode = 'modal'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null;
-    detailBody().innerHTML = `<div id="rtMain">${rtChoiceHtml()}</div>`;
+    if(kind === 'repair'){ detailBody().innerHTML = '<div id="rtMain"></div>'; rtPick('repair_back'); }
+    else detailBody().innerHTML = `<div id="rtMain">${rtChoiceHtml()}</div>`;
   }
   function openReturnDetail(id){ return renderReturnDetail(id, 'detail'); }
 
@@ -4065,9 +4064,9 @@
       case 'voided':
         return `${who} deleted a delivery${after.reversed_ledger_rows ? ' (was posted — '+after.reversed_ledger_rows+' Ledger row(s) reversed)' : ''}: ${after.reason||''}`;
       case 'stock_out_logged':
-        return `${who} logged a ${after.category === 'vendor_return' ? 'vendor return' : 'damage write-off'} — ${after.base_item_code||'?'} × ${after.quantity||'?'}${after.vendor_id ? ' to '+vendorName(after.vendor_id) : ''}`;
+        return `${who} logged a ${after.category === 'vendor_return' ? 'vendor return' : 'damage scrap'} — ${after.base_item_code||'?'} × ${after.quantity||'?'}${after.vendor_id ? ' to '+vendorName(after.vendor_id) : ''}`;
       case 'stock_out_approved':
-        return `${who} approved a ${after.category === 'vendor_return' ? 'vendor return' : 'damage write-off'} — ${after.base_item_code||'?'} × ${after.quantity||'?'} posted to the Ledger`;
+        return `${who} approved a ${after.category === 'vendor_return' ? 'vendor return' : 'damage scrap'} — ${after.base_item_code||'?'} × ${after.quantity||'?'}${after.category === 'vendor_return' ? ' posted to the Ledger' : ' (recorded only — not on the Ledger)'}`;
       case 'stock_out_rejected':
         return `${who} rejected a stock-out entry${after.reason ? ': '+after.reason : ''}`;
       case 'stock_out_voided':
@@ -4200,7 +4199,7 @@
               <option value="breakdown_edited_before_approval" ${teamFilters.categories.includes('breakdown_edited_before_approval')?'selected':''}>Breakdown Edited</option>
               <option value="details_submitted" ${teamFilters.categories.includes('details_submitted')?'selected':''}>Details Submitted</option>
               <option value="recount_submitted" ${teamFilters.categories.includes('recount_submitted')?'selected':''}>Physical Recount Submitted</option>
-              <option value="stock_out_logged" ${teamFilters.categories.includes('stock_out_logged')?'selected':''}>Stock Out Logged</option>
+              <option value="stock_out_logged" ${teamFilters.categories.includes('stock_out_logged')?'selected':''}>Damage Scrap Logged</option>
               <option value="vendor_return_logged" ${teamFilters.categories.includes('vendor_return_logged')?'selected':''}>Return Logged</option>
               <option value="vendor_return_breakdown_entered" ${teamFilters.categories.includes('vendor_return_breakdown_entered')?'selected':''}>Return Breakdown Entered</option>
             </optgroup>
@@ -4212,9 +4211,9 @@
               <option value="recount_reconciled" ${teamFilters.categories.includes('recount_reconciled')?'selected':''}>Recount Reconciled</option>
               <option value="breakdown_correction_requested" ${teamFilters.categories.includes('breakdown_correction_requested')?'selected':''}>Breakdown Correction Flagged</option>
               <option value="voided" ${teamFilters.categories.includes('voided')?'selected':''}>Deleted</option>
-              <option value="stock_out_approved" ${teamFilters.categories.includes('stock_out_approved')?'selected':''}>Stock Out Approved</option>
-              <option value="stock_out_rejected" ${teamFilters.categories.includes('stock_out_rejected')?'selected':''}>Stock Out Rejected</option>
-              <option value="stock_out_voided" ${teamFilters.categories.includes('stock_out_voided')?'selected':''}>Stock Out Voided</option>
+              <option value="stock_out_approved" ${teamFilters.categories.includes('stock_out_approved')?'selected':''}>Damage Scrap Approved</option>
+              <option value="stock_out_rejected" ${teamFilters.categories.includes('stock_out_rejected')?'selected':''}>Damage Scrap Rejected</option>
+              <option value="stock_out_voided" ${teamFilters.categories.includes('stock_out_voided')?'selected':''}>Damage Scrap Voided</option>
               <option value="vendor_return_approved" ${teamFilters.categories.includes('vendor_return_approved')?'selected':''}>Return Approved</option>
               <option value="vendor_return_posted" ${teamFilters.categories.includes('vendor_return_posted')?'selected':''}>Return Posted to Ledger</option>
               <option value="vendor_return_rejected" ${teamFilters.categories.includes('vendor_return_rejected')?'selected':''}>Return Rejected</option>
