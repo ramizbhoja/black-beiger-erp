@@ -2188,7 +2188,16 @@
     const d = l[0].group_diff;
     const txt = (d === null || d === undefined) ? 'on OMS' : 'on OMS ' + (d === 0 ? '0' : (d > 0 ? '+' : '−') + Math.abs(d));
     const nums = l.map(x => String(x.oms_batch_no).split('|')[0]).join(', ');
-    return `<span style="${base}" title="Uploaded on OMS: ${nums}. The figure is OMS minus this entry (for the whole linked group).">· ${txt}</span>`;
+    // Colour = how far OMS is from what was received: green = exact match, light red = off by 1-4, red = 5-9, solid red = 10+
+    const ad = (d === null || d === undefined) ? null : Math.abs(d);
+    let look = 'padding:1px 8px; border-radius:999px; font-weight:700; margin-left:4px;';
+    if(ad === null) look = 'margin-left:4px;';
+    else if(ad === 0) look += ' background:#E3F3E6; color:#1E6B34;';
+    else if(ad < 5)   look += ' background:#FBE3DF; color:#B5382A;';
+    else if(ad < 10)  look += ' background:#F2AFA6; color:#8E1F14;';
+    else              look += ' background:#B3261E; color:#fff;';
+    const dir = (ad === null || ad === 0) ? '' : (d > 0 ? ` OMS has ${ad} MORE than the ERP entries.` : ` OMS has ${ad} FEWER than the ERP entries.`);
+    return `<span style="font-size:11px; color:var(--bb-ink-muted); margin-left:4px;" title="Uploaded on OMS: ${nums}. The figure is OMS minus this entry (for the whole linked group).${dir}">·</span><span style="font-size:11px; ${look}" title="Uploaded on OMS: ${nums}. The figure is OMS minus the ERP entries (for the whole linked group).${dir}">${txt}</span>`;
   }
   async function omsTagFill(grn){
     try{
