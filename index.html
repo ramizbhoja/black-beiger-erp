@@ -3406,7 +3406,7 @@
   // All the checking lives in the database (migration 0028); these are just the screens.
   const RT_TYPES = {
     fresh_fault:     { label:'New stock defective',  who:'The vendor gave us new stock and it has a fault. We send it back to be fixed.' },
-    customer_defect: { label:'Replacement defective', who:'Customers sent parcels back with a fault. Many designs are mixed. The vendor takes the pile.' },
+    customer_defect: { label:'Replacement defective', who:'Customers sent parcels back with a fault. Many designs are mixed together. The vendor takes them.' },
     repair_back:     { label:'Vendor repair',         who:'Repaired stock is coming back IN from the vendor.' },
     adjustment:      { label:'Adjustment',       who:'Agreed with the vendor later.' },
   };
@@ -3484,7 +3484,7 @@
       </button>
       <button type="button" class="rt-choice customer_defect" onclick="rtPick('customer_defect')">
         <b>② REPLACEMENT DEFECTIVE</b>
-        <span>Customers returned parcels with a fault. Many designs are mixed in the pile. The vendor takes the pile.</span>
+        <span>Customers returned parcels with a fault. Many designs are mixed together. The vendor takes them.</span>
         <small>Customer ka wapis aaya kharab maal — designs mix hain</small>
       </button>
       <button type="button" class="rt-choice damage_scrap" onclick="rtScrapForm()">
@@ -3524,7 +3524,7 @@
         <label>Photo of the slip (must)</label>
         <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'slip')">
         <img id="rtSlipPrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">
-        <label>Photo of the pile (if you want)</label>
+        <label>${type === 'repair_back' ? 'Photo of the stock coming back (recommended)' : 'Photo of the stock going to the vendor (recommended)'}</label>
         <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'pile')">
         <img id="rtPilePrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">
         <label>${noteLabel}</label>
@@ -3604,7 +3604,7 @@
       if(rtPileBlob){
         pilePath = sid + '/return-pile.jpg';
         const up2 = await sb.storage.from('receiving-slips').upload(pilePath, rtPileBlob, { contentType:'image/jpeg' });
-        if(up2.error){ alert('Could not upload the pile photo: ' + up2.error.message); return; }
+        if(up2.error){ alert('Could not upload the stock photo: ' + up2.error.message); return; }
       }
       const { data, error } = await sb.rpc('log_vendor_return', {
         p_client_submission_id: sid, p_type: rtChoice, p_vendor_id: vendorId, p_total: total,
@@ -3713,7 +3713,7 @@
 
       const [slipUrl, pileUrl] = await Promise.all([rtSignedUrl(ret.slip_photo_path), rtSignedUrl(ret.extra_photo_path)]);
       const img = (url, cap) => url ? `<div style="font-size:11px; color:var(--bb-ink-muted); margin:6px 0 3px;">${cap}</div><img src="${url}" style="width:100%; max-height:280px; object-fit:contain; border-radius:8px; border:1.5px solid var(--bb-line); background:#000;">` : '';
-      const photoHtml = img(slipUrl, 'Slip photo (tap to zoom)') + img(pileUrl, 'Photo of the pile');
+      const photoHtml = img(slipUrl, 'Slip photo (tap to zoom)') + img(pileUrl, 'Photo of the stock');
 
       const remarkLabel = ret.return_type === 'fresh_fault' ? 'What is wrong' : ret.return_type === 'adjustment' ? 'What was agreed' : 'Note';
       const lineRows = (lines || []).map(l => {
@@ -3765,7 +3765,7 @@
             else if(iApproved) approveBlock = '<div class="meta" style="margin:8px 0;">You have approved this. A different person must give the next approval.</div>';
             else approveBlock = `
               <label>Comment (optional)</label>
-              <input type="text" id="rtComment" maxlength="200" placeholder="e.g. counted from slip + pile photo">
+              <input type="text" id="rtComment" maxlength="200" placeholder="e.g. counted from slip + stock photo">
               <button class="btn btn-primary btn-block" style="background:var(--bb-sage);" id="rtApproveBtn" onclick="rtApprove('${id}')">Approve${(apprs || []).length + 1 >= required ? ' & Post to Ledger' : ' (approval ' + ((apprs || []).length + 1) + ' of ' + required + ')'}</button>`;
             actions = `
               <div id="rtActionArea">
@@ -3820,7 +3820,7 @@
   function rtBreakdownFormHtml(ret, existing, isEdit){
     const total = ret.total_quantity_reported;
     const words = ret.return_type === 'customer_defect'
-      ? "Write each design you can read on the slip or see in the pile photo. Pairs you cannot tell go in “Can't identify” — they stay on the Ledger as UNSORTED until you find out."
+      ? "Write each design you can read on the slip or see in the stock photo. Pairs you cannot tell go in “Can't identify” — they stay on the Ledger as UNSORTED until you find out."
       : 'Read the slip photo and write each design and how many pairs. It must add up to the slip total.';
     return `
       <div id="rtActionArea">
