@@ -65,7 +65,7 @@
   .card2{background:var(--bb-surface); border:1px solid var(--bb-line); border-radius:var(--radius); padding:17px; margin-bottom:14px; box-shadow:var(--shadow);}
   .card2 h3{margin:0 0 12px; font-family:Georgia,serif; font-size:16px;}
   .card2 h4{margin:14px 0 8px; font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--bb-ink-muted); font-weight:700;}
-  .subtabs{display:flex; gap:6px; margin-bottom:14px;}
+  .subtabs{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;}
   .subtab{border:1px solid var(--bb-line); background:#fff; color:var(--bb-ink-muted); font-size:11.5px; font-weight:700; padding:9px 14px; border-radius:8px; cursor:pointer; text-transform:uppercase; letter-spacing:0.03em;}
   .subtab.active{background:var(--bb-black); color:#F3EEE2; border-color:var(--bb-black);}
   table{width:100%; border-collapse:collapse; margin-bottom:10px; background:#fff; border-radius:9px; overflow:hidden;}
@@ -134,6 +134,17 @@
   .badge.rejected{background:#F5DFD6; color:var(--bb-rust);}
   .badge.vendor_return{background:#EAE2CC; color:var(--bb-black);}
   .badge.damage_writeoff{background:#F0E4D8; color:var(--bb-brass);}
+  .badge.rt-fresh_fault{background:#FBE3CC; color:#8A4310;}
+  .badge.rt-customer_defect{background:#D9E6F5; color:#1B4A7A;}
+  .badge.rt-repair_back{background:#DDF0E1; color:#1E6B34;}
+  .badge.rt-adjustment{background:#E8E4EE; color:#4A3A66;}
+  .rt-choice{display:block; width:100%; text-align:left; border:2px solid var(--bb-line); border-left-width:9px; border-radius:12px; padding:14px; background:#fff; margin-bottom:10px; cursor:pointer; font-family:inherit; color:var(--bb-ink);}
+  .rt-choice b{display:block; font-size:16px; margin-bottom:4px;}
+  .rt-choice span{display:block; font-size:13.5px; line-height:1.35;}
+  .rt-choice small{display:block; font-size:12px; color:var(--bb-ink-muted); margin-top:5px; font-style:italic;}
+  .rt-choice.fresh_fault{border-left-color:#C8661E;}
+  .rt-choice.customer_defect{border-left-color:#2F6DB5;}
+  .rt-choice.repair_back{border-left-color:#2E8B4E;}
   .dyn-field-label{font-size:13px; text-transform:uppercase; color:var(--bb-ink); font-weight:700; margin-bottom:3px; letter-spacing:0.03em;}
   .rr-code, .rr-qty{height:38px; box-sizing:border-box;}
   .rr-code, .rr-qty{padding:6px 8px !important;}
@@ -316,6 +327,9 @@
   // behind that number, so a doubted entry can always be checked.
   async function openLedgerEntryDetail(grnId){
     if(!grnId) return;
+    // A return to a vendor (not a delivery)? Open its own detail instead.
+    const { data: vr } = await sb.from('vendor_returns').select('id').eq('id', grnId).maybeSingle();
+    if(vr){ return renderReturnDetail(grnId, 'info'); }
     showInfoModal('Loading…', '<div class="loading">Loading…</div>');
 
     const [{ data: grn, error: eGrn }, { data: approvals }, { data: recvLines }, { data: countedLines }, { data: grnFlags }] = await Promise.all([
@@ -695,6 +709,11 @@
     vendor_return: 'Vendor Return',
     damage_writeoff: 'Damage Write-off',
     stock_out_voided: 'Stock Out Voided (Reversal)',
+    vendor_return_fresh: 'Return — New Stock Fault',
+    vendor_return_customer: 'Return — Customer Returns',
+    vendor_return_back: 'Stock Came Back From Vendor',
+    vendor_return_adjust: 'Return Adjustment',
+    vendor_return_voided: 'Return Voided (Reversal)',
   };
 
   async function renderLedger(){
@@ -719,7 +738,15 @@
       const { data: grns } = await sb.from('grn').select('id, entry_date, receiving_book_ref, grn_type, voided_at').in('id', grnIds);
       (grns||[]).forEach(g => { grnMap[g.id] = g; });
     }
+    // Returns to vendors also post here; their source_id is a vendor_returns row, not a delivery.
+    const nonGrnIds = grnIds.filter(i => !grnMap[i]);
+    let retMap = {};
+    if(nonGrnIds.length){
+      const { data: rets } = await sb.from('vendor_returns').select('id, ref_code, return_type, remarks').in('id', nonGrnIds);
+      (rets||[]).forEach(x => { retMap[x.id] = x; });
+    }
     rows.forEach(r => {
+      r._ret = retMap[r.source_id] || null;
       r._grn = grnMap[r.source_id] || null;
       r._date = (r._grn && r._grn.entry_date) ? r._grn.entry_date : r.posted_at.slice(0,10);
     });
@@ -785,7 +812,7 @@
     if(vendorIds.length===0) return '<div class="empty">No ledger activity in this range.</div>';
 
     const totalQty = rows.reduce((s,r) => s + Number(r.quantity_delta), 0);
-    const totalDeliveries = new Set(rows.map(r => r.source_id)).size;
+    const totalDeliveries = new Set(rows.filter(r => r._grn).map(r => r.source_id)).size;
     const visibleSourceIds = new Set(rows.map(r => r.source_id));
     const totalOpenFlags = (flags||[]).filter(f => f.status==='open' && visibleSourceIds.has(f.grn_id)).length;
 
@@ -795,7 +822,7 @@
       const sourceIds = new Set(rs.map(r => r.source_id));
       const openFlags = (flags||[]).filter(f => f.status==='open' && sourceIds.has(f.grn_id)).length;
       const lastActivity = rs.reduce((latest,r) => r._date > latest ? r._date : latest, rs[0]._date);
-      return { id: vid, name: vendorName(vid), netQty, deliveryCount: sourceIds.size, openFlags, lastActivity };
+      return { id: vid, name: vendorName(vid), netQty, deliveryCount: new Set(rs.filter(r => r._grn).map(r => r.source_id)).size, openFlags, lastActivity };
     }).sort((a,b) => b.lastActivity.localeCompare(a.lastActivity));
 
     return `
@@ -847,11 +874,13 @@
       const sourceType = lines[0].source_type;
       const grnFlags = (flags||[]).filter(f => f.grn_id === sid);
       const openFlagCount = grnFlags.filter(f => f.status==='open').length;
+      const ret = lines[0]._ret;
       return {
         sourceId: sid,
         date,
-        billNo: grn ? (grn.receiving_book_ref || 'no bill no') : 'no bill no',
+        billNo: grn ? (grn.receiving_book_ref || 'no bill no') : (ret ? ret.ref_code : 'no bill no'),
         typeLabel: grn ? (grn.grn_type === 'stock' ? 'Stock' : 'Materials') : (SOURCE_TYPE_LABELS[sourceType] || sourceType),
+        remark: ret && ret.remarks ? ret.remarks : '',
         qty,
         voided: !!(grn && grn.voided_at),
         openFlagCount,
@@ -862,7 +891,7 @@
       <tr style="cursor:pointer;" onclick="openLedgerEntryDetail('${d.sourceId}')">
         <td>${fmtDate(d.date)}</td>
         <td>${d.billNo}</td>
-        <td>${d.typeLabel}</td>
+        <td>${d.typeLabel}${d.remark ? `<div style="font-size:11px; color:var(--bb-ink-muted);">${rtEsc(d.remark)}</div>` : ''}</td>
         <td class="variance ${d.qty>=0?'zero':'nonzero'}">${d.qty>0?'+':''}${d.qty}</td>
         <td>${d.voided ? '<span class="badge open">Voided</span>' : d.openFlagCount ? `<span class="badge open">${d.openFlagCount} flag(s)</span>` : '<span class="badge resolved">Clean</span>'}</td>
       </tr>`).join('');
@@ -900,7 +929,7 @@
         balance += r.quantity_delta;
         const hasCost = r.unit_cost !== null && r.unit_cost !== undefined;
         if(hasCost) value += r.quantity_delta * r.unit_cost; else missingCost++;
-        return `<tr style="cursor:pointer;" onclick="openLedgerEntryDetail('${r.source_id}')"><td>${fmtDate(r.posted_at)}</td><td>${r.source_type}</td><td>${vendorName(r.vendor_id)}</td>
+        return `<tr style="cursor:pointer;" onclick="openLedgerEntryDetail('${r.source_id}')"><td>${fmtDate(r.posted_at)}</td><td>${r._ret ? rtEsc((SOURCE_TYPE_LABELS[r.source_type] || r.source_type) + ' ' + r._ret.ref_code) + (r._ret.remarks ? `<div style="font-size:11px; color:var(--bb-ink-muted);">${rtEsc(r._ret.remarks)}</div>` : '') : r.source_type}</td><td>${vendorName(r.vendor_id)}</td>
           <td class="variance ${r.quantity_delta>=0?'zero':'nonzero'}">${r.quantity_delta>0?'+':''}${r.quantity_delta}</td>
           <td>${hasCost ? r.unit_cost : '—'}</td><td>${hasCost ? (r.quantity_delta*r.unit_cost).toLocaleString() : '—'}</td><td>${balance}</td></tr>`;
       }).join('');
@@ -957,7 +986,8 @@
       const sourceType = lines[0].source_type;
       const openCount = (flags||[]).filter(f => f.grn_id === sid && f.status==='open').length;
       const status = (grn && grn.voided_at) ? 'Voided' : openCount ? `${openCount} flag(s)` : 'Clean';
-      return [date, grn ? (grn.receiving_book_ref||'no bill no') : 'no bill no', grn ? (grn.grn_type==='stock'?'Stock':'Materials') : (SOURCE_TYPE_LABELS[sourceType]||sourceType), qty, status];
+      const ret = lines[0]._ret;
+      return [date, grn ? (grn.receiving_book_ref||'no bill no') : (ret ? ret.ref_code : 'no bill no'), grn ? (grn.grn_type==='stock'?'Stock':'Materials') : (SOURCE_TYPE_LABELS[sourceType]||sourceType) + (ret && ret.remarks ? ' — ' + ret.remarks : ''), qty, status];
     }).sort((a,b) => String(b[0]).localeCompare(String(a[0])));
     const vname = vendorName(selectedLedgerVendor).replace(/[^a-zA-Z0-9]+/g,'_') || 'vendor';
     exportRowsToExcel(`ledger_${vname}.xlsx`, vname.substring(0,31), ['Date','Bill No','Type','Qty','Status'], data);
@@ -990,6 +1020,7 @@
         <button class="subtab ${boySub==='detail'?'active':''}" onclick="setBoySub('detail')">2. Add Details</button>
         <button class="subtab ${boySub==='history'?'active':''}" onclick="setBoySub('history')">History</button>
         ${canBulk ? `<button class="subtab ${boySub==='bulk'?'active':''}" onclick="setBoySub('bulk')">Bulk Finalize</button>` : ''}
+        <button class="subtab ${boySub==='returns'?'active':''}" onclick="setBoySub('returns')">Returns</button>
         <button class="subtab ${boySub==='stockout'?'active':''}" onclick="setBoySub('stockout')">Stock Out</button>
       </div>
       <div class="grid2">
@@ -1000,6 +1031,7 @@
     if(boySub === 'log') renderLogDeliveryForm();
     else if(boySub === 'bulk' && canBulk) await renderBulkFinalizeForm();
     else if(boySub === 'history') await renderHistoryForm();
+    else if(boySub === 'returns') await renderReturnsPanel();
     else if(boySub === 'stockout') await renderStockOutPanel('boyFormArea', 'boySO');
     else await renderAddDetailsForm();
     await renderPendingList();
@@ -2273,10 +2305,19 @@
 
     el.innerHTML = `
       ${correctionsHtml}
+      <div class="card2 accent-stockout">
+        <h3>Returns to Vendors</h3>
+        <p class="section-note">New-stock faults, customer returns, and stock coming back. Tap one to read the slip, enter the SKU breakdown and approve.</p>
+        <h4>Waiting for you</h4>
+        <div id="rtPendingList"><div class="loading">Loading…</div></div>
+        <button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="openReturnLogModal()">+ Log a Return</button>
+        <h4 style="margin-top:16px;">Still with the vendor</h4>
+        <div id="rtOpenList"></div>
+      </div>
       ${stockOutQueueHtml}
       <div class="card2 accent-stockout">
         <h3>Stock Out</h3>
-        <button class="btn btn-secondary btn-sm" id="apprSOToggleBtn" onclick="toggleStockOutForm()">+ Log Vendor Return / Damage Write-off</button>
+        <button class="btn btn-secondary btn-sm" id="apprSOToggleBtn" onclick="toggleStockOutForm()">+ Log Damage Write-off</button>
         <div id="apprSOFormArea" style="display:none; margin-top:12px;">
           ${stockOutFormHtml('apprSO')}
         </div>
@@ -2342,6 +2383,7 @@
         </div>
       `).join('');
     }
+    rtFillApproverCard();
   }
 
   async function openApprovalDetail(grnId){
@@ -2470,6 +2512,7 @@
   function updateBreakdownTotal(){
     let total = 0;
     document.querySelectorAll('#breakdownRows .br-qty').forEach(inp => { const v = Number(inp.value); if(v>0) total += v; });
+    const rtUn = document.getElementById('rtUnsortedQty'); if(rtUn){ const v = Number(rtUn.value); if(v>0) total += v; }
     const el = document.getElementById('breakdownTotal');
     if(el) el.textContent = `Total: ${total} / ${el.dataset.target}`;
   }
@@ -2938,15 +2981,7 @@
   function stockOutFormHtml(prefix){
     const stockCodes = Array.from(new Set(refData.materials.filter(m => m.category === 'stock' && m.base_item_code).map(m => m.base_item_code))).sort();
     return `
-      <label>Type</label>
-      <select id="${prefix}Category" onchange="toggleStockOutVendor('${prefix}')">
-        <option value="vendor_return">Vendor Return</option>
-        <option value="damage_writeoff">Damage Write-off</option>
-      </select>
-      <div id="${prefix}VendorWrap">
-        <label>Vendor</label>
-        <select id="${prefix}Vendor"><option value="">Select vendor</option>${refData.vendors.filter(v=>v.category==='stock'||v.category==='both').map(v=>`<option value="${v.id}">${v.name}</option>`).join('')}</select>
-      </div>
+      <input type="hidden" id="${prefix}Category" value="damage_writeoff">
       <label>SKU (Base Code)</label>
       <select id="${prefix}Code"><option value="">Select code</option>${stockCodes.map(c=>`<option value="${c}">${c}</option>`).join('')}</select>
       <label>Size</label>
@@ -2958,7 +2993,7 @@
       <label>Photo (optional)</label>
       <input type="file" accept="image/*" capture="environment" id="${prefix}Photo">
       <button class="btn btn-primary btn-sm" style="margin-top:6px;" id="${prefix}SubmitBtn" onclick="submitStockOut('${prefix}')">Submit for Approval</button>
-      <p class="section-note">This needs a different teammate's approval before it posts to the Ledger — never linked to a specific original delivery, just the vendor, SKU, and reason.</p>
+      <p class="section-note">This needs a different teammate's approval before it posts to the Ledger — never linked to a specific original delivery, just the SKU and reason. Anything going back to a vendor goes on the Returns screen instead.</p>
     `;
   }
 
@@ -2975,7 +3010,7 @@
     if(!area) return;
     const isHidden = area.style.display === 'none';
     area.style.display = isHidden ? 'block' : 'none';
-    if(btn) btn.textContent = isHidden ? '− Hide' : '+ Log Vendor Return / Damage Write-off';
+    if(btn) btn.textContent = isHidden ? '− Hide' : '+ Log Damage Write-off';
     if(isHidden) toggleStockOutVendor('apprSO');
   }
 
@@ -2985,7 +3020,7 @@
     container.innerHTML = `
       <div class="card2 accent-stockout">
         <h3>STOCK OUT</h3>
-        <p class="section-note">Log a vendor return or a damage write-off. This needs a different teammate's approval before it posts to the Ledger.</p>
+        <p class="section-note">Log a damage write-off (stock that is broken or lost). Anything going back to a vendor goes on the Returns screen. This needs a different teammate's approval before it posts to the Ledger.</p>
         ${stockOutFormHtml(prefix)}
       </div>
       <div class="card2">
@@ -3371,13 +3406,621 @@
     await renderAdmin();
   }
 
+  // ---------- RETURNS TO VENDORS (added 2026-12-03) ----------
+  // One flow for four kinds of entry: the boy (or anyone) logs vendor + slip photo + total pairs ->
+  // an approver enters the SKU breakdown from the photo -> two approvals -> posts to the Ledger.
+  // All the checking lives in the database (migration 0028); these are just the screens.
+  const RT_TYPES = {
+    fresh_fault:     { label:'New stock fault',  who:'The vendor gave us new stock and it has a fault. We send it back to be fixed.' },
+    customer_defect: { label:'Customer returns', who:'Customers sent parcels back with a fault. Many designs are mixed. The vendor takes the pile.' },
+    repair_back:     { label:'Came back',        who:'The vendor is bringing back stock we sent for fixing.' },
+    adjustment:      { label:'Adjustment',       who:'Agreed with the vendor later.' },
+  };
+  const RT_OUTCOMES = {
+    back_in_stock:  'All the fixed stock came back',
+    replaced:       'Vendor gave new pairs instead',
+    credit_note:    'Vendor gave credit / adjusted our account',
+    we_absorbed:    'We take the loss (write off)',
+    vendor_refused: 'Vendor refused it',
+  };
+  let rtMode = 'boy';              // 'boy' = boy tab, 'modal' = pop-up opened by an approver
+  let rtChoice = null, rtParent = null, rtSlipBlob = null, rtPileBlob = null;
+  let rtEditId = null, rtBanner = {}, rtCache = null, rtAdjRowCount = 0;
+
+  function rtEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function rtBadge(t, big){ const x = RT_TYPES[t]; return `<span class="badge rt-${t}"${big ? ' style="font-size:13px; padding:6px 12px;"' : ''}>${x ? x.label : rtEsc(t)}</span>`; }
+  function rtDays(iso){ return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)); }
+  function rtStatusWords(r){
+    if(r.voided_at) return 'voided';
+    if(r.status === 'submitted') return 'waiting for approval';
+    if(r.status === 'posted') return r.closed_at ? 'posted · closed' : 'posted';
+    if(r.status === 'rejected') return 'rejected';
+    return r.status;
+  }
+  function rtVendorsForForm(){ return refData.vendors.filter(v => v.category === 'stock' || v.category === 'both'); }
+  function rtMain(){ return document.getElementById('rtMain'); }
+  function rtIsApprover(){ return me && (me.role === 'approver' || me.role === 'owner' || me.role === 'admin'); }
+  function rtIsOwner(){ return me && (me.role === 'owner' || me.role === 'admin'); }
+  async function rtSignedUrl(path){
+    if(!path) return null;
+    const { data, error } = await sb.storage.from('receiving-slips').createSignedUrl(path, 3600);
+    return error ? null : data.signedUrl;
+  }
+  async function rtRequired(vendorId){
+    let { count } = await sb.from('approval_matrix').select('*', { count:'exact', head:true }).eq('applies_to','return').eq('active', true).eq('vendor_id', vendorId);
+    if(!count){ ({ count } = await sb.from('approval_matrix').select('*', { count:'exact', head:true }).eq('applies_to','return').eq('active', true).is('vendor_id', null)); }
+    return count || 0;
+  }
+
+  // Posted originals that are still open, with how much is still with the vendor.
+  async function rtLoadOpenRoots(opts){
+    opts = opts || {};
+    let q = sb.from('vendor_returns').select('*').in('return_type', ['fresh_fault','customer_defect']).eq('status','posted').is('voided_at', null).is('closed_at', null).order('posted_at', { ascending:true });
+    if(opts.type) q = q.eq('return_type', opts.type);
+    if(opts.vendorId) q = q.eq('vendor_id', opts.vendorId);
+    const { data: roots, error } = await q;
+    if(error) throw error;
+    if(!roots || !roots.length) return [];
+    const ids = roots.map(r => r.id);
+    const { data: kids } = await sb.from('vendor_returns').select('id, parent_return_id, status, voided_at').in('parent_return_id', ids);
+    const liveKids = (kids || []).filter(k => k.status === 'posted' && !k.voided_at);
+    const rootOf = {}; ids.forEach(i => { rootOf[i] = i; }); liveKids.forEach(k => { rootOf[k.id] = k.parent_return_id; });
+    const { data: lines } = await sb.from('vendor_return_lines').select('return_id, base_item_code, quantity, direction').in('return_id', Object.keys(rootOf));
+    const byId = {}; roots.forEach(r => { r._out = 0; r._in = 0; r._skus = {}; byId[r.id] = r; });
+    (lines || []).forEach(l => {
+      const root = byId[rootOf[l.return_id]]; if(!root) return;
+      const q = Number(l.quantity);
+      if(l.direction === 'out'){ root._out += q; root._skus[l.base_item_code] = (root._skus[l.base_item_code] || 0) + q; }
+      else { root._in += q; root._skus[l.base_item_code] = (root._skus[l.base_item_code] || 0) - q; }
+    });
+    roots.forEach(r => { r._remaining = r._out - r._in; });
+    return roots;
+  }
+
+  // ----- boy tab -----
+  async function renderReturnsPanel(){
+    rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null;
+    const area = document.getElementById('boyFormArea'); if(!area) return;
+    area.innerHTML = `<div id="rtMain">${rtChoiceHtml()}</div>
+      <div class="card2"><h3>Recent returns</h3><div id="rtRecentList"><div class="loading">Loading…</div></div></div>`;
+    await rtFillRecent();
+  }
+  function rtChoiceHtml(){
+    return `<div class="card2 accent-stockout">
+      <h3>RETURNS</h3>
+      <p class="section-note" style="font-size:13px;">Something is going back to a vendor, or coming back from one. Tap the ONE that fits.</p>
+      <button type="button" class="rt-choice fresh_fault" onclick="rtPick('fresh_fault')">
+        <b>① NEW STOCK IS BAD</b>
+        <span>Stock the vendor gave us has a fault (glue, stitching, size…). We know which designs. The vendor will fix it.</span>
+        <small>Naya maal kharab nikla — vendor theek karega</small>
+      </button>
+      <button type="button" class="rt-choice customer_defect" onclick="rtPick('customer_defect')">
+        <b>② CUSTOMER SENT IT BACK</b>
+        <span>Customers returned parcels with a fault. Many designs are mixed in the pile. The vendor takes the pile.</span>
+        <small>Customer ka wapis aaya kharab maal — designs mix hain</small>
+      </button>
+      <button type="button" class="rt-choice repair_back" onclick="rtPick('repair_back')">
+        <b>③ VENDOR BROUGHT IT BACK</b>
+        <span>The vendor is giving us back stock we sent for fixing.</span>
+        <small>Theek hokar vendor ne wapis diya</small>
+      </button>
+    </div>`;
+  }
+  function rtShowChoice(){ rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; if(rtMain()) rtMain().innerHTML = rtChoiceHtml(); }
+
+  function rtPick(type){
+    rtChoice = type; rtParent = null; rtSlipBlob = null; rtPileBlob = null;
+    const t = RT_TYPES[type];
+    const vendorOpts = rtVendorsForForm().map(v => `<option value="${v.id}">${rtEsc(v.name)}</option>`).join('');
+    const noteLabel = type === 'fresh_fault' ? 'What is wrong? (a few words — must)' : 'Note (if any)';
+    const notePh = type === 'fresh_fault' ? 'e.g. LS1078 heel glue coming off' : '';
+    rtMain().innerHTML = `
+      <div class="card2 accent-stockout">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">${rtBadge(type, true)}<button type="button" class="icon-btn" onclick="rtShowChoice()">← Change</button></div>
+        <p class="section-note" style="margin-top:8px; font-size:13px;">${t.who}</p>
+        <label>Vendor</label>
+        <select id="rtVendor" onchange="rtVendorChanged()"><option value="">Select vendor</option>${vendorOpts}</select>
+        ${type === 'repair_back' ? '<div id="rtParentWrap"></div>' : ''}
+        <label>How many pairs in total? (the number on the slip)</label>
+        <input type="number" inputmode="numeric" id="rtTotal" min="1" placeholder="e.g. 12">
+        <label>Photo of the slip (must)</label>
+        <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'slip')">
+        <img id="rtSlipPrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">
+        <label>Photo of the pile (if you want)</label>
+        <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'pile')">
+        <img id="rtPilePrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">
+        <label>${noteLabel}</label>
+        <input type="text" id="rtRemarks" maxlength="200" placeholder="${notePh}">
+        <button class="btn btn-primary btn-block" id="rtSubmitBtn" onclick="rtSubmit()">Send to Approver</button>
+      </div>`;
+  }
+
+  async function rtVendorChanged(){
+    if(rtChoice !== 'repair_back') return;
+    rtParent = null;
+    const wrap = document.getElementById('rtParentWrap'); const vid = document.getElementById('rtVendor').value;
+    if(!wrap) return;
+    if(!vid){ wrap.innerHTML = ''; return; }
+    wrap.innerHTML = '<div class="loading">Loading…</div>';
+    try{
+      const roots = (await rtLoadOpenRoots({ type:'fresh_fault', vendorId: vid })).filter(r => r._remaining > 0);
+      if(!roots.length){ wrap.innerHTML = '<div class="empty">Nothing is waiting with this vendor. Tell an approver.</div>'; return; }
+      wrap.innerHTML = '<label>Which return is this from? (tap one)</label>' + roots.map(r => `
+        <label style="display:block; border:1.5px solid var(--bb-line); border-radius:10px; padding:10px; margin-bottom:8px; text-transform:none; font-size:13px; cursor:pointer;">
+          <input type="radio" name="rtParentRadio" value="${r.id}" onchange="rtParent=this.value" style="width:auto; margin:0 8px 0 0; display:inline-block;">
+          <b>${r.ref_code}</b> · sent ${fmtDate(r.posted_at || r.created_at)} · <b>${r._remaining}</b> pairs still with the vendor
+          <div style="font-size:12px; color:var(--bb-ink-muted); margin-top:3px;">${rtEsc(r.remarks || '')}</div>
+        </label>`).join('');
+    }catch(err){ wrap.innerHTML = `<div class="empty">Could not load: ${rtEsc(err.message)}</div>`; }
+  }
+
+  // Downscale + re-encode as JPEG (same as the delivery photo) so uploads stay quick on a phone.
+  function rtPhoto(input, which){
+    const file = input.files && input.files[0]; if(!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1600 / img.width);
+        const c = document.createElement('canvas'); c.width = img.width * scale; c.height = img.height * scale;
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(blob => {
+          if(which === 'slip') rtSlipBlob = blob; else rtPileBlob = blob;
+          const p = document.getElementById(which === 'slip' ? 'rtSlipPrev' : 'rtPilePrev');
+          if(p){ p.src = URL.createObjectURL(blob); p.style.display = 'block'; }
+        }, 'image/jpeg', 0.85);
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function rtSubmit(){
+    const vendorId = document.getElementById('rtVendor').value;
+    const total = Number(document.getElementById('rtTotal').value);
+    const remarks = document.getElementById('rtRemarks').value.trim();
+    if(!vendorId){ alert('Choose the vendor'); return; }
+    if(rtChoice === 'repair_back' && !rtParent){ alert('Tap the return this stock is coming back from'); return; }
+    if(!total || total <= 0 || total !== Math.floor(total)){ alert('Write the total number of pairs from the slip'); return; }
+    if(!rtSlipBlob){ alert('Take a photo of the slip first'); return; }
+    if(rtChoice === 'fresh_fault' && !remarks){ alert('Write what is wrong — a few words'); return; }
+    const body = `
+      <div style="margin-bottom:10px;">${rtBadge(rtChoice, true)}</div>
+      <p style="margin:0 0 6px; font-size:15px;"><b>${rtEsc(vendorName(vendorId))}</b></p>
+      <div class="modal-total">Total: ${total} pairs</div>
+      <p class="section-note">An approver will read the slip photo and write the designs. Check the number and the type above.</p>`;
+    showConfirmModal('Check before sending', body, () => rtDoSubmit(vendorId, total, remarks), 'Yes, send it');
+  }
+
+  async function rtDoSubmit(vendorId, total, remarks){
+    if(writeInFlight) return;
+    writeInFlight = true;
+    const btn = document.getElementById('rtSubmitBtn');
+    if(btn){ btn.disabled = true; btn.textContent = 'Sending…'; }
+    try{
+      const sid = generateUUID();
+      const slipPath = sid + '/return-slip.jpg';
+      let pilePath = null;
+      const up1 = await sb.storage.from('receiving-slips').upload(slipPath, rtSlipBlob, { contentType:'image/jpeg' });
+      if(up1.error){ alert('Could not upload the slip photo: ' + up1.error.message); return; }
+      if(rtPileBlob){
+        pilePath = sid + '/return-pile.jpg';
+        const up2 = await sb.storage.from('receiving-slips').upload(pilePath, rtPileBlob, { contentType:'image/jpeg' });
+        if(up2.error){ alert('Could not upload the pile photo: ' + up2.error.message); return; }
+      }
+      const { data, error } = await sb.rpc('log_vendor_return', {
+        p_client_submission_id: sid, p_type: rtChoice, p_vendor_id: vendorId, p_total: total,
+        p_slip_path: slipPath, p_extra_path: pilePath, p_remarks: remarks || null, p_parent_id: rtChoice === 'repair_back' ? rtParent : null
+      });
+      if(error){ alert('Could not send: ' + error.message); return; }
+      if(rtMode === 'boy'){ showInlineSuccess(() => renderReturnsPanel()); }
+      else { closeDetailModal(); alert('Sent — ' + data.ref_code + ' is waiting for approval.'); await renderApprover(); }
+    }catch(err){
+      alert('Something went wrong: ' + err.message + '. Nothing was sent — please try again.');
+    }finally{
+      writeInFlight = false;
+      const b2 = document.getElementById('rtSubmitBtn'); if(b2){ b2.disabled = false; b2.textContent = 'Send to Approver'; }
+    }
+  }
+
+  async function rtFillRecent(){
+    const el = document.getElementById('rtRecentList'); if(!el) return;
+    let q = sb.from('vendor_returns').select('*').order('created_at', { ascending:false }).limit(20);
+    if(me.role === 'warehouse_boy') q = q.eq('created_by', me.id);
+    const { data, error } = await q;
+    if(error){ el.innerHTML = `<div class="empty">Could not load: ${rtEsc(error.message)}</div>`; return; }
+    if(!data || !data.length){ el.innerHTML = '<div class="empty">Nothing logged yet.</div>'; return; }
+    el.innerHTML = data.map(r => `
+      <div class="list-item" style="cursor:pointer;" onclick="renderReturnDetail('${r.id}','info')">
+        <div class="top"><b>${rtEsc(vendorName(r.vendor_id))}</b>${rtBadge(r.return_type)}</div>
+        <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${fmtDate(r.created_at)} · ${rtStatusWords(r)}</div>
+        ${r.status === 'rejected' && r.rejection_reason ? `<div class="meta" style="color:var(--bb-rust);">Rejected: "${rtEsc(r.rejection_reason)}"</div>` : ''}
+      </div>`).join('');
+  }
+
+  // ----- approver: the card at the top of the approver tab -----
+  async function rtFillApproverCard(){
+    const pendEl = document.getElementById('rtPendingList'), openEl = document.getElementById('rtOpenList');
+    if(!pendEl || !openEl) return;
+    try{
+      const { data: pend, error } = await sb.from('vendor_returns').select('*').eq('status','submitted').is('voided_at', null).order('created_at', { ascending:true });
+      if(error) throw error;
+      if(!pend.length){ pendEl.innerHTML = '<div class="empty">Nothing waiting.</div>'; }
+      else {
+        const ids = pend.map(r => r.id);
+        const [{ data: ln }, { data: ap }] = await Promise.all([
+          sb.from('vendor_return_lines').select('return_id').in('return_id', ids),
+          sb.from('vendor_return_approvals').select('return_id').in('return_id', ids),
+        ]);
+        const hasLines = new Set((ln || []).map(l => l.return_id)); const apCount = {};
+        (ap || []).forEach(a => { apCount[a.return_id] = (apCount[a.return_id] || 0) + 1; });
+        pendEl.innerHTML = pend.map(r => `
+          <div class="list-item" style="cursor:pointer;" onclick="openReturnDetail('${r.id}')">
+            <div class="top"><b>${rtEsc(vendorName(r.vendor_id))}</b>${rtBadge(r.return_type)}</div>
+            <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${fmtDate(r.created_at)} · ${hasLines.has(r.id) ? 'approvals so far: ' + (apCount[r.id] || 0) : 'needs SKU breakdown'}</div>
+          </div>`).join('');
+      }
+      const roots = await rtLoadOpenRoots();
+      if(!roots.length){ openEl.innerHTML = '<div class="empty">Nothing is open with any vendor.</div>'; return; }
+      openEl.innerHTML = roots.map(r => {
+        const d = rtDays(r.posted_at || r.created_at);
+        return `<div class="list-item" style="cursor:pointer;" onclick="openReturnDetail('${r.id}')">
+          <div class="top"><b>${rtEsc(vendorName(r.vendor_id))}</b>${rtBadge(r.return_type)}</div>
+          <div class="meta">${r.ref_code} · sent ${r._out} · back ${r._in} · <b>${r._remaining} still with vendor</b> · <span style="${d >= 7 ? 'color:var(--bb-rust); font-weight:700;' : ''}">${d} day${d === 1 ? '' : 's'}</span></div>
+        </div>`;
+      }).join('');
+    }catch(err){
+      pendEl.innerHTML = `<div class="empty">Could not load: ${rtEsc(err.message)}</div>`; openEl.innerHTML = '';
+    }
+  }
+  function openReturnLogModal(){
+    rtMode = 'modal'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null;
+    detailBody().innerHTML = `<div id="rtMain">${rtChoiceHtml()}</div>`;
+  }
+  function openReturnDetail(id){ return renderReturnDetail(id, 'detail'); }
+
+  // ----- one return, in a pop-up (mode 'detail' = approver can act; 'info' = read only) -----
+  async function renderReturnDetail(id, mode){
+    const isDetail = mode === 'detail';
+    if(isDetail){ detailBody().innerHTML = '<div class="card2"><div class="loading">Loading…</div></div>'; }
+    else { showInfoModal('Loading…', '<div class="loading">Loading…</div>'); }
+    const fail = msg => { if(isDetail) detailBody().innerHTML = `<div class="card2"><div class="empty">${rtEsc(msg)}</div></div>`; else showInfoModal('Error', `<div class="empty">${rtEsc(msg)}</div>`); };
+    try{
+      const [{ data: ret, error }, { data: lines }, { data: apprs }, { data: kids }] = await Promise.all([
+        sb.from('vendor_returns').select('*').eq('id', id).single(),
+        sb.from('vendor_return_lines').select('*').eq('return_id', id).order('entered_at', { ascending:true }),
+        sb.from('vendor_return_approvals').select('*').eq('return_id', id).order('step_number', { ascending:true }),
+        sb.from('vendor_returns').select('*').eq('parent_return_id', id).order('created_at', { ascending:true }),
+      ]);
+      if(error){ fail(error.message); return; }
+      let parent = null;
+      if(ret.parent_return_id){ const { data: p } = await sb.from('vendor_returns').select('*').eq('id', ret.parent_return_id).single(); parent = p; }
+      const isRoot = ret.return_type === 'fresh_fault' || ret.return_type === 'customer_defect';
+
+      let fam = null;
+      if(isRoot && ret.status === 'posted' && !ret.voided_at){
+        const liveKids = (kids || []).filter(k => k.status === 'posted' && !k.voided_at);
+        let kidLines = [];
+        if(liveKids.length){ const { data: kl } = await sb.from('vendor_return_lines').select('return_id, base_item_code, quantity, direction').in('return_id', liveKids.map(k => k.id)); kidLines = kl || []; }
+        const skus = {}; let out = 0, back = 0;
+        [...(lines || []), ...kidLines].forEach(l => {
+          const q = Number(l.quantity);
+          if(l.direction === 'out'){ skus[l.base_item_code] = (skus[l.base_item_code] || 0) + q; out += q; }
+          else { skus[l.base_item_code] = (skus[l.base_item_code] || 0) - q; back += q; }
+        });
+        fam = { out, back, remaining: out - back, skus };
+      }
+      rtCache = { id, ret, fam };
+
+      const [slipUrl, pileUrl] = await Promise.all([rtSignedUrl(ret.slip_photo_path), rtSignedUrl(ret.extra_photo_path)]);
+      const img = (url, cap) => url ? `<div style="font-size:11px; color:var(--bb-ink-muted); margin:6px 0 3px;">${cap}</div><img src="${url}" style="width:100%; max-height:280px; object-fit:contain; border-radius:8px; border:1.5px solid var(--bb-line); background:#000;">` : '';
+      const photoHtml = img(slipUrl, 'Slip photo (tap to zoom)') + img(pileUrl, 'Photo of the pile');
+
+      const remarkLabel = ret.return_type === 'fresh_fault' ? 'What is wrong' : ret.return_type === 'adjustment' ? 'What was agreed' : 'Note';
+      const lineRows = (lines || []).map(l => {
+        const code = l.base_item_code === 'UNSORTED' ? "Can't identify (UNSORTED)" : rtEsc(l.base_item_code);
+        const dir = ret.return_type === 'adjustment' ? `<td>${l.direction === 'in' ? 'back to us' : 'out more'}</td>` : '';
+        return `<tr><td>${code}</td><td>${l.quantity}</td>${dir}</tr>`;
+      }).join('');
+      const linesTotal = (lines || []).reduce((s, l) => s + Number(l.quantity), 0);
+      const linesHtml = (lines || []).length ? `
+        <h4>SKU Breakdown</h4>
+        <table style="width:100%;"><tr><th>Code</th><th>Qty</th>${ret.return_type === 'adjustment' ? '<th>Direction</th>' : ''}</tr>${lineRows}
+          <tr style="font-weight:700;"><td>Total</td><td>${linesTotal}</td>${ret.return_type === 'adjustment' ? '<td></td>' : ''}</tr></table>` : '';
+      const apprHtml = (apprs || []).length ? `
+        <h4>Approvals</h4>
+        <table style="width:100%;"><tr><th>Step</th><th>By</th><th>When</th></tr>${apprs.map(a => `<tr><td>${a.step_number}</td><td>${rtEsc(userName(a.approver_user_id))}${a.comment ? `<div style="font-size:11px; color:var(--bb-ink-muted);">"${rtEsc(a.comment)}"</div>` : ''}</td><td>${fmtDate(a.acted_at)}</td></tr>`).join('')}</table>` : '';
+      const famHtml = fam ? `
+        <h4>Still with the vendor</h4>
+        <div class="ledger-summary" style="margin-bottom:8px;">
+          <div class="box"><div class="v mono">${fam.out}</div><div class="k">Sent out</div></div>
+          <div class="box"><div class="v mono">${fam.back}</div><div class="k">Came back</div></div>
+          <div class="box"><div class="v mono">${fam.remaining}</div><div class="k">Still with vendor</div></div>
+        </div>
+        ${Object.entries(fam.skus).filter(([, v]) => v > 0).length ? `<table style="width:100%;"><tr><th>Code</th><th>Still with vendor</th></tr>${Object.entries(fam.skus).filter(([, v]) => v > 0).map(([k, v]) => `<tr><td>${k === 'UNSORTED' ? "Can't identify (UNSORTED)" : rtEsc(k)}</td><td>${v}</td></tr>`).join('')}</table>` : ''}` : '';
+      const kidsHtml = (kids || []).length ? `
+        <h4>Linked entries</h4>
+        ${kids.map(k => `<div class="list-item" style="cursor:pointer;" onclick="renderReturnDetail('${k.id}','${mode}')"><div class="top"><b>${k.ref_code}</b>${rtBadge(k.return_type)}</div><div class="meta">${fmtDate(k.created_at)} · ${rtStatusWords(k)}${k.remarks ? ' · "' + rtEsc(k.remarks) + '"' : ''}</div></div>`).join('')}` : '';
+      const parentHtml = parent ? `<div class="list-item" style="cursor:pointer;" onclick="renderReturnDetail('${parent.id}','${mode}')"><div class="top"><span>Linked to <b>${parent.ref_code}</b></span>${rtBadge(parent.return_type)}</div><div class="meta">Tap to open the original</div></div>` : '';
+      const endHtml =
+        (ret.status === 'rejected' ? `<div class="list-item" style="cursor:default; border-color:var(--bb-rust);"><b style="color:var(--bb-rust);">Rejected</b> by ${rtEsc(userName(ret.rejected_by))}: "${rtEsc(ret.rejection_reason)}"</div>` : '') +
+        (ret.closed_at ? `<div class="list-item" style="cursor:default;"><b>Closed</b> by ${rtEsc(userName(ret.closed_by))} — ${rtEsc(RT_OUTCOMES[ret.close_outcome] || ret.close_outcome)}: "${rtEsc(ret.close_note)}"</div>` : '') +
+        (ret.voided_at ? `<div class="list-item" style="cursor:default; border-color:var(--bb-rust);"><b style="color:var(--bb-rust);">Voided</b> by ${rtEsc(userName(ret.voided_by))}: "${rtEsc(ret.void_reason)}" — the Ledger was reversed, nothing was erased.</div>` : '');
+      const bannerWarn = (rtBanner[id] || []).length ? `<div class="list-item" style="cursor:default; background:#FFF6DC; border-color:#E0B84A;"><b>Heads-up:</b> ${rtBanner[id].map(w => `the vendor ledger only shows ${w.ledger_has} of ${rtEsc(w.code)} for ${rtEsc(vendorName(ret.vendor_id))} and you entered ${w.entered}`).join('; ')}. Check the slip photo again — if it is right, carry on.</div>` : '';
+
+      // ---- actions ----
+      let actions = '';
+      if(isDetail && !ret.voided_at){
+        const amApprover = rtIsApprover();
+        if(ret.status === 'submitted'){
+          const hasLines = (lines || []).length > 0;
+          if(!amApprover){ actions = '<div class="empty">Waiting for an approver.</div>'; }
+          else if(ret.return_type !== 'adjustment' && (!hasLines || rtEditId === id)){
+            actions = rtBreakdownFormHtml(ret, lines || [], rtEditId === id);
+          } else {
+            const required = await rtRequired(ret.vendor_id);
+            const iApproved = (apprs || []).some(a => a.approver_user_id === me.id);
+            const iLogged = ret.created_by === me.id;
+            let approveBlock;
+            if(iLogged) approveBlock = '<div class="meta" style="color:var(--bb-rust); margin:8px 0;">You logged this — two other people must approve it.</div>';
+            else if(iApproved) approveBlock = '<div class="meta" style="margin:8px 0;">You have approved this. A different person must give the next approval.</div>';
+            else approveBlock = `
+              <label>Comment (optional)</label>
+              <input type="text" id="rtComment" maxlength="200" placeholder="e.g. counted from slip + pile photo">
+              <button class="btn btn-primary btn-block" style="background:var(--bb-sage);" id="rtApproveBtn" onclick="rtApprove('${id}')">Approve${(apprs || []).length + 1 >= required ? ' & Post to Ledger' : ' (approval ' + ((apprs || []).length + 1) + ' of ' + required + ')'}</button>`;
+            actions = `
+              <div id="rtActionArea">
+                ${approveBlock}
+                ${(!(apprs || []).length && ret.return_type !== 'adjustment') ? `<button class="btn btn-secondary btn-block" style="margin-top:8px;" onclick="rtEditId='${id}'; renderReturnDetail('${id}','detail')">Edit Breakdown</button>` : ''}
+                <button class="btn btn-secondary btn-block" style="margin-top:8px; color:var(--bb-rust); border-color:var(--bb-rust);" onclick="rtReject('${id}')">Reject</button>
+              </div>`;
+          }
+        } else if(ret.status === 'posted'){
+          const parts = [];
+          if(amApprover && isRoot && !ret.closed_at){
+            parts.push(`<button class="btn btn-secondary btn-block" onclick="rtShowAdjustment('${id}')">Add Adjustment (after talking to the vendor)</button>`);
+            parts.push(`<button class="btn btn-secondary btn-block" style="margin-top:8px;" onclick="rtShowClose('${id}')">Close This Return</button>`);
+          }
+          if(rtIsOwner()) parts.push(`<button class="btn btn-secondary btn-block" style="margin-top:8px; color:var(--bb-rust); border-color:var(--bb-rust);" onclick="rtVoid('${id}')">Void (reverses the Ledger)</button>`);
+          actions = `<div id="rtActionArea">${parts.join('')}</div>`;
+        }
+      }
+
+      const html = `
+        <div class="card2">
+          <div class="top" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">${rtBadge(ret.return_type, true)}<span class="badge ${ret.voided_at ? 'rejected' : ret.status === 'posted' ? 'approved' : ret.status === 'rejected' ? 'rejected' : 'pending'}">${rtStatusWords(ret)}</span></div>
+          <h3 style="margin-top:10px;">${rtEsc(vendorName(ret.vendor_id))} · ${ret.ref_code}</h3>
+          <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">logged by ${rtEsc(userName(ret.created_by))} · ${fmtDate(ret.created_at)}${ret.total_quantity_reported ? ' · total on slip: <b>' + ret.total_quantity_reported + '</b> pairs' : ''}</div>
+          ${ret.remarks ? `<div class="list-item" style="cursor:default;"><span style="font-size:11px; color:var(--bb-ink-muted);">${remarkLabel}</span><br>${rtEsc(ret.remarks)}</div>` : ''}
+          ${parentHtml}
+          ${photoHtml}
+          ${bannerWarn}
+          ${linesHtml}
+          ${apprHtml}
+          ${famHtml}
+          ${kidsHtml}
+          ${endHtml}
+          ${actions}
+        </div>`;
+      if(isDetail){
+        detailBody().innerHTML = html;
+        if(ret.status === 'submitted' && ret.return_type !== 'adjustment' && rtIsApprover() && (!(lines || []).length || rtEditId === id)){
+          breakdownRowCount = 0;
+          const pre = (rtEditId === id) ? (lines || []).filter(l => l.base_item_code !== 'UNSORTED') : [];
+          if(pre.length) pre.forEach(l => addBreakdownRow(l.base_item_code, l.quantity)); else for(let i = 0; i < 4; i++) addBreakdownRow();
+          const un = document.getElementById('rtUnsortedQty');
+          if(un && rtEditId === id){ const u = (lines || []).find(l => l.base_item_code === 'UNSORTED'); if(u) un.value = u.quantity; }
+          updateBreakdownTotal();
+        }
+      } else {
+        showInfoModal(ret.ref_code + ' · ' + vendorName(ret.vendor_id), html);
+      }
+    }catch(err){ fail('Could not open this return: ' + err.message); }
+  }
+
+  function rtBreakdownFormHtml(ret, existing, isEdit){
+    const total = ret.total_quantity_reported;
+    const words = ret.return_type === 'customer_defect'
+      ? "Write each design you can read on the slip or see in the pile photo. Pairs you cannot tell go in “Can't identify” — they stay on the Ledger as UNSORTED until you find out."
+      : 'Read the slip photo and write each design and how many pairs. It must add up to the slip total.';
+    return `
+      <div id="rtActionArea">
+        <h4>${isEdit ? 'Edit SKU Breakdown' : 'SKU Breakdown'}</h4>
+        <p class="section-note">${words}</p>
+        <div style="display:flex; justify-content:center; gap:8px; margin-bottom:8px;">
+          <div style="width:150px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">SKU</div></div>
+          <div style="width:70px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">Qty</div></div>
+          <div style="width:34px; flex-shrink:0;"></div>
+        </div>
+        <div id="breakdownRows"></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="addBreakdownRow()">+ Add another SKU</button>
+        ${ret.return_type === 'customer_defect' ? `
+          <label style="margin-top:12px;">Pairs you can't identify (optional)</label>
+          <input type="number" inputmode="numeric" id="rtUnsortedQty" min="0" placeholder="0" oninput="updateBreakdownTotal()" style="width:110px;">` : ''}
+        <div class="modal-total" id="breakdownTotal" data-target="${total}" style="margin-top:8px;">Total: 0 / ${total}</div>
+        <button class="btn btn-primary btn-block" id="rtSaveBdBtn" style="margin-top:10px;" onclick="rtSaveBreakdown('${ret.id}', ${total})">Save Breakdown</button>
+        ${isEdit ? `<button class="btn btn-secondary btn-block" style="margin-top:8px;" onclick="rtEditId=null; renderReturnDetail('${ret.id}','detail')">Cancel</button>` : ''}
+        <button class="btn btn-secondary btn-block" style="margin-top:8px; color:var(--bb-rust); border-color:var(--bb-rust);" onclick="rtReject('${ret.id}')">Reject</button>
+      </div>`;
+  }
+
+  async function rtSaveBreakdown(id, total){
+    const lines = [];
+    document.querySelectorAll('#breakdownRows .dyn-row').forEach(row => {
+      const code = row.querySelector('.br-code').value.trim().toUpperCase();
+      const qty = Number(row.querySelector('.br-qty').value);
+      if(code && qty > 0) lines.push({ base_item_code: code, quantity: qty });
+    });
+    const un = document.getElementById('rtUnsortedQty');
+    if(un && Number(un.value) > 0) lines.push({ base_item_code: 'UNSORTED', quantity: Number(un.value) });
+    if(!lines.length){ alert('Add at least one SKU and quantity'); return; }
+    const known = new Set(refData.materials.filter(m => m.category === 'stock').map(m => m.base_item_code));
+    const unknown = Array.from(new Set(lines.map(l => l.base_item_code).filter(c => c !== 'UNSORTED' && !known.has(c))));
+    if(unknown.length){ alert('Not a known SKU — check for a typo: ' + unknown.join(', ')); return; }
+    const sum = lines.reduce((s, l) => s + l.quantity, 0);
+    if(sum !== total){ alert('Your breakdown totals ' + sum + ', but the slip says ' + total + '. They must match exactly.'); return; }
+    if(writeInFlight) return;
+    writeInFlight = true;
+    const btn = document.getElementById('rtSaveBdBtn'); if(btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
+    try{
+      const { data, error } = await sb.rpc('save_vendor_return_breakdown', { p_return_id: id, p_lines: lines });
+      if(error){ alert('Could not save: ' + error.message); return; }
+      rtBanner[id] = (data && data.warnings) || [];
+      rtEditId = null;
+      await renderReturnDetail(id, 'detail');
+    }catch(err){ alert('Something went wrong: ' + err.message); }
+    finally{ writeInFlight = false; const b = document.getElementById('rtSaveBdBtn'); if(b){ b.disabled = false; b.textContent = 'Save Breakdown'; } }
+  }
+
+  async function rtApprove(id){
+    if(writeInFlight) return;
+    writeInFlight = true;
+    const btn = document.getElementById('rtApproveBtn'); if(btn){ btn.disabled = true; btn.textContent = 'Approving…'; }
+    try{
+      const c = document.getElementById('rtComment');
+      const { data, error } = await sb.rpc('approve_vendor_return', { p_return_id: id, p_comment: c && c.value.trim() ? c.value.trim() : null });
+      if(error){ alert('Could not approve: ' + error.message); return; }
+      if(data && data.already_final){ alert('This was already ' + data.status + '.'); }
+      else if(data.status === 'posted'){ alert('Approved — posted to the Ledger.'); }
+      else { alert('Approved (' + data.approvals_done + ' of ' + data.approvals_required + '). A different person must give the next approval.'); }
+      await renderApprover();
+    }catch(err){ alert('Something went wrong: ' + err.message); }
+    finally{ writeInFlight = false; }
+  }
+  async function rtReject(id){
+    const reason = prompt('Why are you rejecting this? (the boy will see it)');
+    if(reason === null) return;
+    if(!reason.trim()){ alert('A reason is required'); return; }
+    if(writeInFlight) return;
+    writeInFlight = true;
+    try{
+      const { error } = await sb.rpc('reject_vendor_return', { p_return_id: id, p_reason: reason.trim() });
+      if(error){ alert('Could not reject: ' + error.message); return; }
+      alert('Rejected.');
+      await renderApprover();
+    }catch(err){ alert('Something went wrong: ' + err.message); }
+    finally{ writeInFlight = false; }
+  }
+  async function rtVoid(id){
+    const reason = prompt('Reason for voiding this return (required — permanently logged). The Ledger gets an exact reversal; nothing is erased.');
+    if(reason === null) return;
+    if(!reason.trim()){ alert('A reason is required'); return; }
+    if(writeInFlight) return;
+    writeInFlight = true;
+    try{
+      const { data, error } = await sb.rpc('void_vendor_return', { p_return_id: id, p_reason: reason.trim() });
+      if(error){ alert('Could not void: ' + error.message); return; }
+      alert(data.reversed ? 'Voided — the Ledger entries were reversed. Nothing was erased.' : 'Voided.');
+      await renderApprover();
+    }catch(err){ alert('Something went wrong: ' + err.message); }
+    finally{ writeInFlight = false; }
+  }
+
+  // ----- close -----
+  function rtShowClose(id){
+    const area = document.getElementById('rtActionArea'); if(!area) return;
+    area.innerHTML = `
+      <h4>Close this return</h4>
+      <p class="section-note">Use this when it is finished — nothing more will come back. The Ledger is not changed by closing.</p>
+      <label>How did it end?</label>
+      <select id="rtOutcome"><option value="">Choose…</option>${Object.entries(RT_OUTCOMES).map(([k, v]) => `<option value="${k}">${rtEsc(v)}</option>`).join('')}</select>
+      <label>Short note (must)</label>
+      <input type="text" id="rtCloseNote" maxlength="200" placeholder="e.g. vendor gave 8,000 credit for 8 pairs">
+      <button class="btn btn-primary btn-block" onclick="rtClose('${id}')">Close It</button>
+      <button class="btn btn-secondary btn-block" style="margin-top:8px;" onclick="renderReturnDetail('${id}','detail')">Cancel</button>`;
+  }
+  async function rtClose(id){
+    const outcome = document.getElementById('rtOutcome').value, note = document.getElementById('rtCloseNote').value.trim();
+    if(!outcome){ alert('Choose how it ended'); return; }
+    if(!note){ alert('Write a short note'); return; }
+    if(writeInFlight) return;
+    writeInFlight = true;
+    try{
+      const { error } = await sb.rpc('close_vendor_return', { p_return_id: id, p_outcome: outcome, p_note: note });
+      if(error){ alert('Could not close: ' + error.message); return; }
+      alert('Closed.');
+      await renderApprover();
+    }catch(err){ alert('Something went wrong: ' + err.message); }
+    finally{ writeInFlight = false; }
+  }
+
+  // ----- adjustment after a dispute / negotiation -----
+  function rtShowAdjustment(id){
+    const c = rtCache && rtCache.id === id ? rtCache : null; if(!c) return;
+    const { ret, fam } = c;
+    const still = fam ? Object.entries(fam.skus).filter(([, v]) => v > 0) : [];
+    rtAdjRowCount = 0;
+    detailBody().innerHTML = `
+      <div class="card2">
+        <h3>Adjust ${ret.ref_code} · ${rtEsc(vendorName(ret.vendor_id))}</h3>
+        <p class="section-note">Use this after you talk to the vendor — for example they refuse some pairs and give them back, or you now know which designs the “can't identify” pairs are. It becomes a NEW entry linked to ${ret.ref_code}; nothing already posted is changed. Two other people must approve it.</p>
+        <h4>Still with the vendor now</h4>
+        ${still.length ? `<table style="width:100%;"><tr><th>Code</th><th>Pairs</th></tr>${still.map(([k, v]) => `<tr><td>${k === 'UNSORTED' ? "Can't identify (UNSORTED)" : rtEsc(k)}</td><td>${v}</td></tr>`).join('')}</table>` : '<div class="empty">Nothing is still with the vendor.</div>'}
+        <h4>What changes</h4>
+        <div id="rtAdjRows"></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="rtAddAdjRow()">+ Add a row</button>
+        ${ret.return_type === 'customer_defect' ? '<button type="button" class="btn btn-secondary btn-sm" style="margin-left:6px;" onclick="rtAddAdjRow(\'UNSORTED\')">+ Can\'t-identify pairs</button>' : ''}
+        <label style="margin-top:12px;">What was agreed with the vendor? (must)</label>
+        <input type="text" id="rtAdjReason" maxlength="300" placeholder="e.g. vendor refused 4 pairs as customer damage and took 8 on credit">
+        <button class="btn btn-primary btn-block" id="rtAdjBtn" style="margin-top:10px;" onclick="rtSubmitAdjustment('${id}')">Send for Approval</button>
+        <button class="btn btn-secondary btn-block" style="margin-top:8px;" onclick="renderReturnDetail('${id}','detail')">Cancel</button>
+      </div>`;
+    rtAddAdjRow();
+  }
+  function rtAddAdjRow(prefillCode){
+    rtAdjRowCount++;
+    const rid = 'radj' + rtAdjRowCount;
+    const div = document.createElement('div'); div.className = 'dyn-row'; div.id = rid;
+    const isUn = prefillCode === 'UNSORTED';
+    div.innerHTML = `
+      <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
+        <div style="position:relative; width:130px; flex-shrink:0;">
+          <input type="text" class="ra-code" value="${prefillCode || ''}" ${isUn ? 'readonly' : ''} style="margin-bottom:0; width:100%; text-align:center;"
+            ${isUn ? '' : 'oninput="skuInputHandler(this)" onblur="setTimeout(()=>hideSkuDropdown(this),150)" onfocus="skuInputHandler(this)"'} autocomplete="off">
+          <div class="sku-dropdown" style="display:none;"></div>
+        </div>
+        <input type="number" inputmode="numeric" class="ra-qty" min="1" placeholder="Qty" style="width:64px; margin-bottom:0; text-align:center;">
+        <select class="ra-dir" style="width:auto; flex:1; min-width:140px; margin-bottom:0;">
+          <option value="in">Comes back to us</option>
+          <option value="out">We send more out</option>
+        </select>
+        <button type="button" class="icon-btn-delete" onclick="document.getElementById('${rid}').remove()">✕</button>
+      </div>`;
+    document.getElementById('rtAdjRows').appendChild(div);
+  }
+  async function rtSubmitAdjustment(id){
+    const lines = [];
+    document.querySelectorAll('#rtAdjRows .dyn-row').forEach(row => {
+      const code = row.querySelector('.ra-code').value.trim().toUpperCase();
+      const qty = Number(row.querySelector('.ra-qty').value);
+      const dir = row.querySelector('.ra-dir').value;
+      if(code && qty > 0) lines.push({ base_item_code: code, quantity: qty, direction: dir });
+    });
+    const reason = document.getElementById('rtAdjReason').value.trim();
+    if(!lines.length){ alert('Add at least one row with a code and a quantity'); return; }
+    if(!reason){ alert('Write what was agreed with the vendor'); return; }
+    const known = new Set(refData.materials.filter(m => m.category === 'stock').map(m => m.base_item_code));
+    const unknown = Array.from(new Set(lines.map(l => l.base_item_code).filter(c => c !== 'UNSORTED' && !known.has(c))));
+    if(unknown.length){ alert('Not a known SKU — check for a typo: ' + unknown.join(', ')); return; }
+    if(writeInFlight) return;
+    writeInFlight = true;
+    const btn = document.getElementById('rtAdjBtn'); if(btn){ btn.disabled = true; btn.textContent = 'Sending…'; }
+    try{
+      const { data, error } = await sb.rpc('log_vendor_return_adjustment', { p_client_submission_id: generateUUID(), p_parent_id: id, p_lines: lines, p_reason: reason });
+      if(error){ alert('Could not send: ' + error.message); return; }
+      alert('Sent — ' + data.ref_code + ' now needs two other people to approve it before it changes the Ledger.');
+      await renderApprover();
+    }catch(err){ alert('Something went wrong: ' + err.message); }
+    finally{ writeInFlight = false; const b = document.getElementById('rtAdjBtn'); if(b){ b.disabled = false; b.textContent = 'Send for Approval'; } }
+  }
+
   // ---------- EXPORTS ----------
   // ---------- TEAM ACTIVITY ----------
   let teamFilters = { fromDate:'', toDate:'', staffIds:[], categories:[], vendorIds:[], sku:'', search:'' };
 
   const ACTION_CATEGORIES = {
-    entry: ['grn_logged','details_submitted','breakdown_entered','breakdown_edited_before_approval','recount_submitted','stock_out_logged'],
-    approval: ['approved','rejected','posted_to_ledger','recount_reconciled','breakdown_correction_requested','voided','stock_out_approved','stock_out_rejected','stock_out_voided'],
+    entry: ['grn_logged','details_submitted','breakdown_entered','breakdown_edited_before_approval','recount_submitted','stock_out_logged','vendor_return_logged','vendor_return_breakdown_entered','vendor_return_breakdown_replaced'],
+    approval: ['approved','rejected','posted_to_ledger','recount_reconciled','breakdown_correction_requested','voided','stock_out_approved','stock_out_rejected','stock_out_voided','vendor_return_approved','vendor_return_posted','vendor_return_rejected','vendor_return_closed','vendor_return_voided'],
     config: ['vendors_insert','vendors_update','materials_insert','materials_update','approval_matrix_insert','approval_matrix_update','payments_insert'],
   };
 
@@ -3429,6 +4072,24 @@
         return `${who} rejected a stock-out entry${after.reason ? ': '+after.reason : ''}`;
       case 'stock_out_voided':
         return `${who} voided a stock-out entry${after.reversed ? ' (was posted — Ledger reversed)' : ''}: ${after.reason||''}`;
+      case 'vendor_return_logged': {
+        const tl = RT_TYPES[after.type] ? RT_TYPES[after.type].label.toLowerCase() : 'a return';
+        return `${who} logged ${tl} ${rtEsc(after.ref_code||'')} — ${vendorName(after.vendor_id)}${after.total ? ', '+after.total+' pairs' : ''}${after.reason ? ': '+rtEsc(after.reason) : ''}`;
+      }
+      case 'vendor_return_breakdown_entered':
+        return `${who} entered the SKU breakdown for ${rtEsc(after.ref_code||'a return')}${after.total ? ' (total '+after.total+')' : ''}`;
+      case 'vendor_return_breakdown_replaced':
+        return `${who} changed the SKU breakdown of a return before approval`;
+      case 'vendor_return_approved':
+        return `${who} approved ${rtEsc(after.ref_code||'a return')} (step ${after.step||'?'} of ${after.of||'?'})`;
+      case 'vendor_return_posted':
+        return `${who} posted ${rtEsc(after.ref_code||'a return')} to the Ledger`;
+      case 'vendor_return_rejected':
+        return `${who} rejected ${rtEsc(after.ref_code||'a return')}${after.reason ? ': '+rtEsc(after.reason) : ''}`;
+      case 'vendor_return_closed':
+        return `${who} closed ${rtEsc(after.ref_code||'a return')} — ${rtEsc(RT_OUTCOMES[after.outcome]||after.outcome||'')}${after.note ? ': '+rtEsc(after.note) : ''}`;
+      case 'vendor_return_voided':
+        return `${who} voided ${rtEsc(after.ref_code||'a return')}${after.reversed ? ' (Ledger reversed)' : ''}: ${rtEsc(after.reason||'')}`;
       default:
         return `${who} — ${row.action} on ${row.table_name}`;
     }
@@ -3495,9 +4156,21 @@
       const { data: candidateStockOuts } = await stockOutQuery;
       const matchingStockOutIds = new Set((candidateStockOuts||[]).map(s => s.id));
 
+      // Returns to vendors: matched against their own tables the same way.
+      let vrQuery = sb.from('vendor_returns').select('id, vendor_id');
+      if(teamFilters.vendorIds.length) vrQuery = vrQuery.in('vendor_id', teamFilters.vendorIds);
+      const { data: candidateVr } = await vrQuery;
+      let matchingVrIds = new Set((candidateVr||[]).map(v => v.id));
+      if(teamFilters.sku){
+        const { data: vrl } = await sb.from('vendor_return_lines').select('return_id').eq('base_item_code', teamFilters.sku);
+        const withSku = new Set((vrl||[]).map(l => l.return_id));
+        matchingVrIds = new Set([...matchingVrIds].filter(i => withSku.has(i)));
+      }
+
       rows = rows.filter(r => {
         if(r.table_name === 'grn') return matchingGrnIds.has(r.record_id);
         if(r.table_name === 'stock_out') return matchingStockOutIds.has(r.record_id);
+        if(r.table_name === 'vendor_returns') return matchingVrIds.has(r.record_id);
         if(r.table_name === 'materials' && teamFilters.sku) return matchingMaterialRowIds.includes(r.record_id);
         if(r.table_name === 'vendors' && teamFilters.vendorIds.length && !teamFilters.sku) return teamFilters.vendorIds.includes(r.record_id);
         return false;
@@ -3528,6 +4201,8 @@
               <option value="details_submitted" ${teamFilters.categories.includes('details_submitted')?'selected':''}>Details Submitted</option>
               <option value="recount_submitted" ${teamFilters.categories.includes('recount_submitted')?'selected':''}>Physical Recount Submitted</option>
               <option value="stock_out_logged" ${teamFilters.categories.includes('stock_out_logged')?'selected':''}>Stock Out Logged</option>
+              <option value="vendor_return_logged" ${teamFilters.categories.includes('vendor_return_logged')?'selected':''}>Return Logged</option>
+              <option value="vendor_return_breakdown_entered" ${teamFilters.categories.includes('vendor_return_breakdown_entered')?'selected':''}>Return Breakdown Entered</option>
             </optgroup>
             <optgroup label="Approvals">
               <option value="cat:approval" ${teamFilters.categories.includes('cat:approval')?'selected':''}>All Approvals</option>
@@ -3540,6 +4215,11 @@
               <option value="stock_out_approved" ${teamFilters.categories.includes('stock_out_approved')?'selected':''}>Stock Out Approved</option>
               <option value="stock_out_rejected" ${teamFilters.categories.includes('stock_out_rejected')?'selected':''}>Stock Out Rejected</option>
               <option value="stock_out_voided" ${teamFilters.categories.includes('stock_out_voided')?'selected':''}>Stock Out Voided</option>
+              <option value="vendor_return_approved" ${teamFilters.categories.includes('vendor_return_approved')?'selected':''}>Return Approved</option>
+              <option value="vendor_return_posted" ${teamFilters.categories.includes('vendor_return_posted')?'selected':''}>Return Posted to Ledger</option>
+              <option value="vendor_return_rejected" ${teamFilters.categories.includes('vendor_return_rejected')?'selected':''}>Return Rejected</option>
+              <option value="vendor_return_closed" ${teamFilters.categories.includes('vendor_return_closed')?'selected':''}>Return Closed</option>
+              <option value="vendor_return_voided" ${teamFilters.categories.includes('vendor_return_voided')?'selected':''}>Return Voided</option>
             </optgroup>
             <optgroup label="Setup Changes">
               <option value="cat:config" ${teamFilters.categories.includes('cat:config')?'selected':''}>All Setup Changes</option>
@@ -3563,7 +4243,7 @@
         <h4 style="margin-top:14px;">${rows.length} action(s)</h4>
         <div id="teamActivityList">
           ${rows.length===0 ? '<div class="empty">No activity found for this filter.</div>' : rows.map(row => {
-            const clickable = row.table_name === 'grn';
+            const clickable = row.table_name === 'grn' || row.table_name === 'vendor_returns';
             return `
             <div class="list-item" style="${clickable ? 'cursor:pointer;' : 'cursor:default;'}" ${clickable ? `onclick="openLedgerEntryDetail('${row.record_id}')"` : ''}>
               <div class="top"><span>${summarizeAuditEntry(row)}</span></div>
