@@ -2660,7 +2660,7 @@
     omsTagFill(grn);
   }
 
-  function addBreakdownRow(prefillCode, prefillQty){
+  function addBreakdownRow(prefillCode, prefillQty, prefillEntry){
     breakdownRowCount++;
     const id = 'brow' + breakdownRowCount;
     const div = document.createElement('div');
@@ -2676,8 +2676,10 @@
         <input type="number" inputmode="numeric" class="br-qty rr-qty" value="${prefillQty||''}" style="width:70px; flex-shrink:0; margin-bottom:0; text-align:center;" oninput="updateBreakdownTotal()">
         <button type="button" class="icon-btn-delete" onclick="removeBreakdownRow('${id}')">✕</button>
       </div>
+      ${document.getElementById('breakdownRows').dataset.repair === '1' ? `<div style="display:flex; justify-content:center; margin:0 0 9px;"><select class="br-entry" style="width:100%; max-width:262px; margin:0; font-size:13px;">${rtEntryOptions(prefillEntry)}</select></div>` : ''}
     `;
     document.getElementById('breakdownRows').appendChild(div);
+    if(div.querySelector('.br-entry')){ const ci = div.querySelector('.br-code'); ['input','change','blur'].forEach(ev => ci.addEventListener(ev, () => setTimeout(() => rtAutoEntry(div), 200))); }
     if(prefillCode) liveValidateSkuCode(div.querySelector('.br-code'), 'brstatus'+id);
   }
 
@@ -3594,7 +3596,7 @@
   const RT_TYPES = {
     fresh_fault:     { label:'New stock defective',  who:'The vendor gave us new stock and it has a fault. We send it back to be fixed.' },
     customer_defect: { label:'Replacement defective', who:'Customers sent parcels back with a fault. Many designs are mixed together. The vendor takes them.' },
-    repair_back:     { label:'Repair received',        who:'Repaired stock is coming back IN from the vendor.' },
+    repair_back:     { label:'Repair received',        who:'Repaired stock is coming back from the vendor. Choose the vendor, write the total pairs and take a photo of the slip. The approver does the rest.' },
     adjustment:      { label:'Adjustment',       who:'Agreed with the vendor later.' },
   };
   const RT_OUTCOMES = {
@@ -3634,29 +3636,58 @@
     return count || 0;
   }
 
-  // Posted originals that are still open, with how much is still with the vendor.
-  async function rtLoadOpenRoots(opts){
-    opts = opts || {};
-    let q = sb.from('vendor_returns').select('*').in('return_type', ['fresh_fault','customer_defect']).eq('status','posted').is('voided_at', null).is('closed_at', null).order('posted_at', { ascending:true });
-    if(opts.type) q = q.eq('return_type', opts.type);
-    if(opts.vendorId) q = q.eq('vendor_id', opts.vendorId);
+  // Posted originals with how much is still with the vendor. Repaired pairs that came back count against the entry
+  // the approver chose for each line (vendor_return_lines.applies_to_return_id).
+  async function rtComputeRoots(vendorId){
+    let q = sb.from('vendor_returns').select('*').in('return_type', ['fresh_fault','customer_defect']).eq('status','posted').is('voided_at', null).order('posted_at', { ascending:true });
+    if(vendorId) q = q.eq('vendor_id', vendorId);
     const { data: roots, error } = await q;
     if(error) throw error;
     if(!roots || !roots.length) return [];
     const ids = roots.map(r => r.id);
-    const { data: kids } = await sb.from('vendor_returns').select('id, parent_return_id, status, voided_at').in('parent_return_id', ids);
+    const { data: kids } = await sb.from('vendor_returns').select('id, parent_return_id, status, voided_at').eq('return_type','adjustment').in('parent_return_id', ids);
     const liveKids = (kids || []).filter(k => k.status === 'posted' && !k.voided_at);
     const rootOf = {}; ids.forEach(i => { rootOf[i] = i; }); liveKids.forEach(k => { rootOf[k.id] = k.parent_return_id; });
-    const { data: lines } = await sb.from('vendor_return_lines').select('return_id, base_item_code, quantity, direction').in('return_id', Object.keys(rootOf));
+    const vendors = Array.from(new Set(roots.map(r => r.vendor_id)));
+    const { data: reps } = await sb.from('vendor_returns').select('id').eq('return_type','repair_back').eq('status','posted').is('voided_at', null).in('vendor_id', vendors);
+    const repIds = (reps || []).map(r => r.id);
+    const { data: lines } = await sb.from('vendor_return_lines').select('return_id, base_item_code, quantity, direction, applies_to_return_id').in('return_id', Object.keys(rootOf).concat(repIds));
     const byId = {}; roots.forEach(r => { r._out = 0; r._in = 0; r._skus = {}; byId[r.id] = r; });
+    const isRep = {}; repIds.forEach(i => { isRep[i] = true; });
     (lines || []).forEach(l => {
-      const root = byId[rootOf[l.return_id]]; if(!root) return;
       const q = Number(l.quantity);
+      const root = isRep[l.return_id] ? byId[l.applies_to_return_id] : byId[rootOf[l.return_id]]; if(!root) return;
       if(l.direction === 'out'){ root._out += q; root._skus[l.base_item_code] = (root._skus[l.base_item_code] || 0) + q; }
       else { root._in += q; root._skus[l.base_item_code] = (root._skus[l.base_item_code] || 0) - q; }
     });
     roots.forEach(r => { r._remaining = r._out - r._in; });
     return roots;
+  }
+  async function rtLoadOpenRoots(opts){
+    opts = opts || {};
+    const all = await rtComputeRoots(opts.vendorId);
+    return all.filter(r => !r.closed_at && (!opts.type || r.return_type === opts.type));
+  }
+  // The entries a repair slip can be split between (approver picks one per line).
+  let rtRepairTargets = [];
+  async function rtLoadRepairTargets(vendorId){
+    try{ rtRepairTargets = (await rtLoadOpenRoots({ type:'fresh_fault', vendorId })).filter(r => r._remaining > 0); }
+    catch(err){ rtRepairTargets = []; }
+  }
+  function rtTargetHint(){
+    if(!rtRepairTargets.length) return `<div class="list-item" style="cursor:default; border-color:var(--bb-rust);"><b>Nothing is approved as still with this vendor.</b> If these pairs were sent out under New Stock Defective, that entry must be approved first — then come back here.</div>`;
+    return `<div class="list-item" style="cursor:default;"><b>Still with the vendor</b> — for each design, choose the return it is coming back from:
+      ${rtRepairTargets.map(r => `<div style="font-size:12.5px; margin-top:5px; line-height:1.6;"><b>${r.ref_code}</b> · ${fmtDate(r.posted_at || r.created_at)}<br>${Object.entries(r._skus).filter(([, v]) => v > 0).sort((x, y) => x[0].localeCompare(y[0])).map(([k, v]) => `<span style="white-space:nowrap; margin-right:10px;">${rtEsc(k)} × <b>${v}</b></span>`).join(' ')}</div>`).join('')}</div>`;
+  }
+  function rtEntryOptions(selected){
+    const one = rtRepairTargets.length === 1;
+    return (one ? '' : '<option value="">Which return?</option>') + rtRepairTargets.map(r => `<option value="${r.id}" ${(selected === r.id || (one && !selected)) ? 'selected' : ''}>${r.ref_code} · ${r._remaining} left</option>`).join('');
+  }
+  function rtAutoEntry(row){   // when the design is typed, pick the first return that still has it (if the approver has not chosen yet)
+    const sel = row.querySelector('.br-entry'); if(!sel || sel.value) return;
+    const code = row.querySelector('.br-code').value.trim().toUpperCase(); if(!code) return;
+    const hit = rtRepairTargets.find(r => (r._skus[code] || 0) > 0);
+    if(hit) sel.value = hit.id;
   }
 
   // ----- boy tab -----
@@ -3705,7 +3736,6 @@
         <p class="section-note" style="margin-top:8px; font-size:13px;">${t.who}</p>
         <label>Vendor</label>
         <select id="rtVendor" onchange="rtVendorChanged()"><option value="">Select vendor</option>${vendorOpts}</select>
-        ${type === 'repair_back' ? '<div id="rtParentWrap"></div>' : ''}
         <label>${type === 'customer_defect' ? 'How many pairs in total? (all pages together)' : 'How many pairs in total? (the number on the slip)'}</label>
         <input type="number" inputmode="numeric" id="rtTotal" min="1" placeholder="e.g. 12">
         ${type === 'customer_defect' ? rtPagesHtml() : `<label>Photo of the slip (must)</label>
@@ -3764,24 +3794,7 @@
     URL.revokeObjectURL(rtPages[i].url); rtPages.splice(i, 1); rtRenderPages();
   }
 
-  async function rtVendorChanged(){
-    if(rtChoice !== 'repair_back') return;
-    rtParent = null;
-    const wrap = document.getElementById('rtParentWrap'); const vid = document.getElementById('rtVendor').value;
-    if(!wrap) return;
-    if(!vid){ wrap.innerHTML = ''; return; }
-    wrap.innerHTML = '<div class="loading">Loading…</div>';
-    try{
-      const roots = (await rtLoadOpenRoots({ type:'fresh_fault', vendorId: vid })).filter(r => r._remaining > 0);
-      if(!roots.length){ wrap.innerHTML = '<div class="empty">Nothing is waiting with this vendor. Tell an approver.</div>'; return; }
-      wrap.innerHTML = '<label>Which return is this from? (tap one)</label>' + roots.map(r => `
-        <label style="display:block; border:1.5px solid var(--bb-line); border-radius:10px; padding:10px; margin-bottom:8px; text-transform:none; font-size:13px; cursor:pointer;">
-          <input type="radio" name="rtParentRadio" value="${r.id}" onchange="rtParent=this.value" style="width:auto; margin:0 8px 0 0; display:inline-block;">
-          <b>${r.ref_code}</b> · sent ${fmtDate(r.posted_at || r.created_at)} · <b>${r._remaining}</b> pairs still with the vendor
-          <div style="font-size:12px; color:var(--bb-ink-muted); margin-top:3px;">${rtEsc(r.remarks || '')}</div>
-        </label>`).join('');
-    }catch(err){ wrap.innerHTML = `<div class="empty">Could not load: ${rtEsc(err.message)}</div>`; }
-  }
+  function rtVendorChanged(){ /* nothing to load: a repair is not tied to one return any more */ }
 
   // Downscale + re-encode as JPEG (same as the delivery photo) so uploads stay quick on a phone.
   async function rtPhoto(input, which){
@@ -3799,7 +3812,6 @@
     const total = Number(document.getElementById('rtTotal').value);
     const remarks = document.getElementById('rtRemarks').value.trim();
     if(!vendorId){ alert('Choose the vendor'); return; }
-    if(rtChoice === 'repair_back' && !rtParent){ alert('Tap the return this stock is coming back from'); return; }
     if(!total || total <= 0 || total !== Math.floor(total)){ alert('Write the total number of pairs from the slip'); return; }
     if(rtChoice === 'customer_defect'){ if(!rtPages.length){ alert('Add a photo of the register pages first'); return; } }
     else if(!rtSlipBlob){ alert('Take a photo of the slip first'); return; }
@@ -3844,7 +3856,7 @@
       }
       const { data, error } = await sb.rpc('log_vendor_return', {
         p_client_submission_id: sid, p_type: rtChoice, p_vendor_id: vendorId, p_total: total,
-        p_slip_path: slipPath, p_extra_path: pilePath, p_remarks: remarks || null, p_parent_id: rtChoice === 'repair_back' ? rtParent : null,
+        p_slip_path: slipPath, p_extra_path: pilePath, p_remarks: remarks || null, p_parent_id: null,
         ...(morePaths && morePaths.length ? { p_more_paths: morePaths } : {})
       });
       if(error){ alert('Could not send: ' + error.message); return; }
@@ -3931,22 +3943,23 @@
         sb.from('vendor_return_photos').select('*').eq('return_id', id).order('sort_order', { ascending:true }),
       ]);
       if(error){ fail(error.message); return; }
+      const fromRef = {};
+      const fids = Array.from(new Set((lines || []).map(l => l.applies_to_return_id).filter(Boolean)));
+      if(fids.length){ const { data: fr } = await sb.from('vendor_returns').select('id, ref_code').in('id', fids); (fr || []).forEach(x => { fromRef[x.id] = x.ref_code; }); }
+      let repairKids = [];
+      if(ret.return_type === 'fresh_fault'){
+        const { data: al } = await sb.from('vendor_return_lines').select('return_id').eq('applies_to_return_id', id);
+        const rids = Array.from(new Set((al || []).map(x => x.return_id)));
+        if(rids.length){ const { data: rk } = await sb.from('vendor_returns').select('*').in('id', rids).order('created_at', { ascending:true }); repairKids = rk || []; }
+      }
       let parent = null;
       if(ret.parent_return_id){ const { data: p } = await sb.from('vendor_returns').select('*').eq('id', ret.parent_return_id).single(); parent = p; }
       const isRoot = ret.return_type === 'fresh_fault' || ret.return_type === 'customer_defect';
 
       let fam = null;
       if(isRoot && ret.status === 'posted' && !ret.voided_at){
-        const liveKids = (kids || []).filter(k => k.status === 'posted' && !k.voided_at);
-        let kidLines = [];
-        if(liveKids.length){ const { data: kl } = await sb.from('vendor_return_lines').select('return_id, base_item_code, quantity, direction').in('return_id', liveKids.map(k => k.id)); kidLines = kl || []; }
-        const skus = {}; let out = 0, back = 0;
-        [...(lines || []), ...kidLines].forEach(l => {
-          const q = Number(l.quantity);
-          if(l.direction === 'out'){ skus[l.base_item_code] = (skus[l.base_item_code] || 0) + q; out += q; }
-          else { skus[l.base_item_code] = (skus[l.base_item_code] || 0) - q; back += q; }
-        });
-        fam = { out, back, remaining: out - back, skus };
+        const all = await rtComputeRoots(ret.vendor_id); const f = all.find(r => r.id === id);
+        if(f) fam = { out: f._out, back: f._in, remaining: f._remaining, skus: f._skus };
       }
       rtCache = { id, ret, fam };
 
@@ -3962,14 +3975,14 @@
       const remarkLabel = ret.return_type === 'fresh_fault' ? 'What is wrong' : ret.return_type === 'adjustment' ? 'What was agreed' : 'Note';
       const lineRows = (lines || []).map(l => {
         const code = l.base_item_code === 'UNSORTED' ? "Can't identify (UNSORTED)" : rtEsc(l.base_item_code);
-        const dir = ret.return_type === 'adjustment' ? `<td>${l.direction === 'in' ? 'back to us' : 'out more'}</td>` : '';
+        const dir = ret.return_type === 'adjustment' ? `<td>${l.direction === 'in' ? 'back to us' : 'out more'}</td>` : ret.return_type === 'repair_back' ? `<td>${rtEsc(fromRef[l.applies_to_return_id] || '')}</td>` : '';
         return `<tr><td>${code}</td><td>${l.quantity}</td>${dir}</tr>`;
       }).join('');
       const linesTotal = (lines || []).reduce((s, l) => s + Number(l.quantity), 0);
       const linesHtml = (lines || []).length ? `
         <h4>SKU Breakdown</h4>
-        <table style="width:100%;"><tr><th>Code</th><th>Qty</th>${ret.return_type === 'adjustment' ? '<th>Direction</th>' : ''}</tr>${lineRows}
-          <tr style="font-weight:700;"><td>Total</td><td>${linesTotal}</td>${ret.return_type === 'adjustment' ? '<td></td>' : ''}</tr></table>` : '';
+        <table style="width:100%;"><tr><th>Code</th><th>Qty</th>${ret.return_type === 'adjustment' ? '<th>Direction</th>' : ret.return_type === 'repair_back' ? '<th>Came back from</th>' : ''}</tr>${lineRows}
+          <tr style="font-weight:700;"><td>Total</td><td>${linesTotal}</td>${ret.return_type === 'adjustment' || ret.return_type === 'repair_back' ? '<td></td>' : ''}</tr></table>` : '';
       const apprHtml = (apprs || []).length ? `
         <h4>Approvals</h4>
         <table style="width:100%;"><tr><th>Step</th><th>By</th><th>When</th></tr>${apprs.map(a => `<tr><td>${a.step_number}</td><td>${rtEsc(userName(a.approver_user_id))}${a.comment ? `<div style="font-size:11px; color:var(--bb-ink-muted);">"${rtEsc(a.comment)}"</div>` : ''}</td><td>${fmtDate(a.acted_at)}</td></tr>`).join('')}</table>` : '';
@@ -3981,9 +3994,10 @@
           <div class="box"><div class="v mono">${fam.remaining}</div><div class="k">Still with vendor</div></div>
         </div>
         ${Object.entries(fam.skus).filter(([, v]) => v > 0).length ? `<table style="width:100%;"><tr><th>Code</th><th>Still with vendor</th></tr>${Object.entries(fam.skus).filter(([, v]) => v > 0).map(([k, v]) => `<tr><td>${k === 'UNSORTED' ? "Can't identify (UNSORTED)" : rtEsc(k)}</td><td>${v}</td></tr>`).join('')}</table>` : ''}` : '';
-      const kidsHtml = (kids || []).length ? `
+      const allKids = [...(kids || []), ...repairKids];
+      const kidsHtml = allKids.length ? `
         <h4>Linked entries</h4>
-        ${kids.map(k => `<div class="list-item" style="cursor:pointer;" onclick="renderReturnDetail('${k.id}','${mode}')"><div class="top"><b>${k.ref_code}</b>${rtBadge(k.return_type)}</div><div class="meta">${fmtDate(k.created_at)} · ${rtStatusWords(k)}${k.remarks ? ' · "' + rtEsc(k.remarks) + '"' : ''}</div></div>`).join('')}` : '';
+        ${allKids.map(k => `<div class="list-item" style="cursor:pointer;" onclick="renderReturnDetail('${k.id}','${mode}')"><div class="top"><b>${k.ref_code}</b>${rtBadge(k.return_type)}</div><div class="meta">${fmtDate(k.created_at)} · ${rtStatusWords(k)}${k.remarks ? ' · "' + rtEsc(k.remarks) + '"' : ''}</div></div>`).join('')}` : '';
       const parentHtml = parent ? `<div class="list-item" style="cursor:pointer;" onclick="renderReturnDetail('${parent.id}','${mode}')"><div class="top"><span>Linked to <b>${parent.ref_code}</b></span>${rtBadge(parent.return_type)}</div><div class="meta">Tap to open the original</div></div>` : '';
       const endHtml =
         (ret.status === 'rejected' ? `<div class="list-item" style="cursor:default; border-color:var(--bb-rust);"><b style="color:var(--bb-rust);">Rejected</b> by ${rtEsc(userName(ret.rejected_by))}: "${rtEsc(ret.rejection_reason)}"</div>` : '') +
@@ -3999,6 +4013,7 @@
           const hasLines = (lines || []).length > 0;
           if(!amApprover){ actions = '<div class="empty">Waiting for an approver.</div>'; }
           else if(ret.return_type !== 'adjustment' && (!hasLines || rtEditId === id)){
+            if(ret.return_type === 'repair_back') await rtLoadRepairTargets(ret.vendor_id);
             actions = rtBreakdownFormHtml(ret, lines || [], rtEditId === id);
           } else {
             const required = await rtRequired(ret.vendor_id);
@@ -4050,7 +4065,7 @@
         if(ret.status === 'submitted' && ret.return_type !== 'adjustment' && rtIsApprover() && (!(lines || []).length || rtEditId === id)){
           breakdownRowCount = 0;
           const pre = (rtEditId === id) ? (lines || []).filter(l => l.base_item_code !== 'UNSORTED') : [];
-          if(pre.length) pre.forEach(l => addBreakdownRow(l.base_item_code, l.quantity)); else for(let i = 0; i < 4; i++) addBreakdownRow();
+          if(pre.length) pre.forEach(l => addBreakdownRow(l.base_item_code, l.quantity, l.applies_to_return_id)); else for(let i = 0; i < 4; i++) addBreakdownRow();
           const un = document.getElementById('rtUnsortedQty');
           if(un && rtEditId === id){ const u = (lines || []).find(l => l.base_item_code === 'UNSORTED'); if(u) un.value = u.quantity; }
           updateBreakdownTotal();
@@ -4066,18 +4081,21 @@
     const isCD = ret.return_type === 'customer_defect';
     const words = isCD
       ? "Attach the Excel list (SKU and UNITS) made from the register pages. The same SKU can come many times — we add them up. Pairs you cannot tell go in “Can't identify” — they stay on the Ledger as UNSORTED until you find out."
-      : 'Read the slip photo and write each design and how many pairs. It must add up to the slip total.';
+      : ret.return_type === 'repair_back'
+        ? 'Read the slip photo. For each design write how many pairs came back and choose which return (RFV) they belong to. It must add up to the slip total. You decide the return — the boy does not.'
+        : 'Read the slip photo and write each design and how many pairs. It must add up to the slip total.';
     return `
       <div id="rtActionArea">
         <h4>${isEdit ? 'Edit SKU Breakdown' : 'SKU Breakdown'}</h4>
         <p class="section-note">${words}</p>
+        ${ret.return_type === 'repair_back' ? rtTargetHint() : ''}
         ${isCD ? rtExcelBoxHtml() + `<details id="rtManual" ${isEdit ? 'open' : ''} style="margin-top:10px;"><summary class="rt-sum">Or type the list by hand</summary>` : ''}
         <div style="display:flex; justify-content:center; gap:8px; margin-bottom:8px;">
           <div style="width:150px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">SKU</div></div>
           <div style="width:70px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">Qty</div></div>
           <div style="width:34px; flex-shrink:0;"></div>
         </div>
-        <div id="breakdownRows"></div>
+        <div id="breakdownRows" ${ret.return_type === 'repair_back' ? 'data-repair="1"' : ''}></div>
         <button type="button" class="btn btn-secondary btn-sm" onclick="addBreakdownRow()">+ Add another SKU</button>
         ${ret.return_type === 'customer_defect' ? `
           <label style="margin-top:12px;">Pairs you can't identify (optional)</label>
@@ -4095,8 +4113,14 @@
     document.querySelectorAll('#breakdownRows .dyn-row').forEach(row => {
       const code = row.querySelector('.br-code').value.trim().toUpperCase();
       const qty = Number(row.querySelector('.br-qty').value);
-      if(code && qty > 0) lines.push({ base_item_code: code, quantity: qty });
+      if(code && qty > 0){
+        const sel = row.querySelector('.br-entry');
+        if(sel){ rtAutoEntry(row); lines.push({ base_item_code: code, quantity: qty, for_return_id: sel.value || null }); }
+        else lines.push({ base_item_code: code, quantity: qty });
+      }
     });
+    const missing = lines.find(l => 'for_return_id' in l && !l.for_return_id);
+    if(missing){ alert('Choose which return ' + missing.base_item_code + ' is coming back from'); return; }
     const un = document.getElementById('rtUnsortedQty');
     if(un && Number(un.value) > 0) lines.push({ base_item_code: 'UNSORTED', quantity: Number(un.value) });
     return rtSendBreakdown(id, total, lines, 'rtSaveBdBtn', 'Save Breakdown');
