@@ -156,6 +156,54 @@
   .rt-back{min-height:44px; padding:8px 16px !important; font-size:13px !important; font-weight:700;}
   .app-shell.focused .rt-back{padding:8px 16px !important; font-size:13px !important;}
   .rt-choice{min-height:88px;}
+  /* many-page photos */
+  .pg-btns{display:flex; gap:8px; margin:6px 0 10px;}
+  .pg-add{flex:1; min-height:48px; display:flex !important; align-items:center; justify-content:center; text-align:center; font-size:14px; cursor:pointer; margin:0 !important; padding:8px 6px; text-transform:none !important; letter-spacing:0 !important;}
+  .pg-add input[type=file]{display:none;}
+  .pg-count{font-size:12.5px; color:var(--bb-ink-muted); margin-bottom:6px;}
+  .pg-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px;}
+  .pg-cell{border:1.5px solid var(--bb-line); border-radius:8px; overflow:hidden; background:#fff;}
+  .pg-cell .pg-img{position:relative; aspect-ratio:3/4; background:#000;}
+  .pg-cell img{width:100%; height:100%; object-fit:cover; display:block;}
+  .pg-cell .pg-n, .pg-vcell span{position:absolute; top:4px; left:4px; background:rgba(0,0,0,.65); color:#fff; font-size:11px; font-weight:700; border-radius:10px; padding:1px 7px;}
+  .pg-cell .pg-act{display:flex;}
+  .pg-cell .pg-act button{flex:1; min-height:40px; border:0; background:#F4EFE3; font-size:13px; font-weight:700; cursor:pointer; padding:0;}
+  .pg-cell .pg-act button + button{border-left:1px solid var(--bb-line); color:var(--bb-rust);}
+  .pg-view{display:grid; grid-template-columns:repeat(auto-fill,minmax(88px,1fr)); gap:6px; margin:4px 0 10px;}
+  .pg-vcell{position:relative; aspect-ratio:3/4; background:#000; border-radius:6px; overflow:hidden; border:1.5px solid var(--bb-line);}
+  .pg-vcell img{width:100%; height:100%; object-fit:cover; cursor:zoom-in; display:block;}
+  #lightbox .lb-nav{display:none; position:absolute; top:50%; transform:translateY(-50%); width:48px; height:72px; border:0; border-radius:10px; background:rgba(255,255,255,.18); color:#fff; font-size:34px; cursor:pointer; z-index:2;}
+  #lightbox.lb-multi .lb-nav{display:block;}
+  #lightbox .lb-prev{left:6px;} #lightbox .lb-next{right:6px;}
+  /* crop screen */
+  .crop-ov{position:fixed; inset:0; z-index:600; background:#000; display:flex; flex-direction:column;}
+  .crop-top{color:#F3EEE2; font-size:13px; text-align:center; padding:10px 12px;}
+  .crop-stage{flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:8px; touch-action:none;}
+  .crop-wrap{position:relative; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none;}
+  .crop-wrap canvas{width:100%; height:100%; display:block;}
+  .crop-box{position:absolute; border:2px solid #fff; box-shadow:0 0 0 100vmax rgba(0,0,0,.55); cursor:move; box-sizing:border-box; touch-action:none;}
+  .crop-box .h{position:absolute; width:44px; height:44px; touch-action:none;}
+  .crop-box .h::after{content:''; position:absolute; width:22px; height:22px; border:4px solid #fff; box-sizing:border-box;}
+  .crop-box .tl{left:-2px; top:-2px;} .crop-box .tl::after{left:0; top:0; border-right:0; border-bottom:0;}
+  .crop-box .tr{right:-2px; top:-2px;} .crop-box .tr::after{right:0; top:0; border-left:0; border-bottom:0;}
+  .crop-box .bl{left:-2px; bottom:-2px;} .crop-box .bl::after{left:0; bottom:0; border-right:0; border-top:0;}
+  .crop-box .br{right:-2px; bottom:-2px;} .crop-box .br::after{right:0; bottom:0; border-left:0; border-top:0;}
+  .crop-bar{display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:#111;}
+  .crop-bar .btn{flex:1; min-height:48px; margin:0;}
+  .crop-bar .btn-primary{background:#2E8B4E !important; color:#fff !important; border-color:#2E8B4E !important;}
+  .crop-bar .btn-secondary{background:#2B3345 !important; color:#fff !important; border:1.5px solid #5A6580 !important;}
+  /* approver Excel box */
+  .xl-box{border:1.5px dashed var(--bb-line); border-radius:10px; padding:10px; background:#FBF8F0;}
+  .xl-tbl-wrap{max-height:42vh; overflow:auto; border:1px solid var(--bb-line); border-radius:8px; margin:6px 0;}
+  .xl-tbl-wrap table{width:100%; margin:0;}
+  .xl-note{font-size:12.5px; border-radius:8px; padding:8px 10px; margin:8px 0;}
+  .xl-ok{background:#E7F3EA; border:1px solid #2E8B4E; color:#1E6B34;}
+  .xl-bad{background:#FBEAE6; border:1px solid var(--bb-rust); color:var(--bb-rust);}
+  .xl-unk{border:1px solid var(--bb-rust); border-radius:8px; padding:8px; margin:6px 0; font-size:13px;}
+  .xl-unk .row{display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px;}
+  .xl-unk .row .btn, .xl-unk .row input{min-height:40px; margin:0;}
+  .xl-unk .row input{width:130px;}
+  summary.rt-sum{cursor:pointer; font-weight:700; font-size:13px; padding:10px 0; min-height:44px;}
   .dyn-field-label{font-size:13px; text-transform:uppercase; color:var(--bb-ink); font-weight:700; margin-bottom:3px; letter-spacing:0.03em;}
   .rr-code, .rr-qty{height:38px; box-sizing:border-box;}
   .rr-code, .rr-qty{padding:6px 8px !important;}
@@ -318,14 +366,36 @@
     document.body.style.overflow = anyOpen ? 'hidden' : '';
   }
   // Tap a slip photo inside any pop-up to see it full screen (pinch to zoom on a phone).
+  let lbGroup = [], lbIdx = 0;
+  function lbShow(i){
+    const lb = document.getElementById('lightbox');
+    lbIdx = i; document.getElementById('lightboxImg').src = lbGroup[i];
+    lb.classList.toggle('lb-multi', lbGroup.length > 1);
+    document.getElementById('lbHint').textContent = lbGroup.length > 1 ? 'page ' + (i + 1) + ' of ' + lbGroup.length + ' · tap to close' : 'tap to close';
+    lb.classList.add('open');
+  }
+  function lbNav(d, ev){ if(ev) ev.stopPropagation(); if(lbGroup.length < 2) return; lbShow((lbIdx + d + lbGroup.length) % lbGroup.length); }
   document.addEventListener('click', function(e){
     const t = e.target;
     if(t && t.tagName === 'IMG' && t.closest && t.closest('#detailModalBody, #infoModalBody')){
-      document.getElementById('lightboxImg').src = t.src;
-      document.getElementById('lightbox').classList.add('open');
+      const g = t.getAttribute('data-lbgrp');
+      if(g){
+        const els = Array.from(document.querySelectorAll('img[data-lbgrp="' + g + '"]'));
+        lbGroup = els.map(x => x.src); lbShow(Math.max(0, els.indexOf(t)));
+      } else { lbGroup = [t.src]; lbShow(0); }
     }
   });
+  (function(){
+    let sx = null;
+    document.addEventListener('touchstart', e => { sx = (e.target.closest && e.target.closest('#lightbox') && e.touches.length === 1) ? e.touches[0].clientX : null; }, { passive:true });
+    document.addEventListener('touchend', e => {
+      if(sx === null) return;
+      const dx = e.changedTouches[0].clientX - sx; sx = null;
+      if(Math.abs(dx) > 50) lbNav(dx < 0 ? 1 : -1);
+    }, { passive:true });
+  })();
   document.addEventListener('keydown', function(e){
+    if((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.getElementById('lightbox').classList.contains('open')){ lbNav(e.key === 'ArrowLeft' ? -1 : 1); return; }
     if(e.key !== 'Escape') return;
     const lb = document.getElementById('lightbox');
     if(lb.classList.contains('open')){ lb.classList.remove('open'); return; }
@@ -1305,29 +1375,135 @@
   // Downscales to a reasonable max width and re-encodes as JPEG before
   // upload — keeps uploads fast on a warehouse phone connection while
   // staying legible enough to read handwritten quantities back later.
-  function handlePhotoSelect(input){
-    const file = input.files[0];
-    if(!file) return;
-    const reader = new FileReader();
-    reader.onload = e => {
+  function bbLoadImage(fileOrBlob){
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(fileOrBlob);
       const img = new Image();
-      img.onload = () => {
-        const maxW = 1600;
-        const scale = Math.min(1, maxW / img.width);
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(blob => {
-          pendingPhotoBlob = blob;
-          const prev = document.getElementById('photoPreview');
-          prev.src = URL.createObjectURL(blob);
-          prev.style.display = 'block';
-        }, 'image/jpeg', 0.85);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read this photo')); };
+      img.src = url;
+    });
+  }
+  function bbCanvasToBlob(c, q){ return new Promise(res => c.toBlob(res, 'image/jpeg', q || 0.85)); }
+  // Shrink to at most 1600px wide and save as JPEG.
+  async function bbShrink(fileOrBlob){
+    const img = await bbLoadImage(fileOrBlob);
+    const scale = Math.min(1, 1600 / img.width);
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return bbCanvasToBlob(c, 0.85);
+  }
+  // Crop screen, like WhatsApp: opens right after the photo is taken. It starts with the WHOLE photo selected,
+  // so "Use photo" with no dragging keeps everything. Resolves: a Blob (use it), null (cancelled) or undefined (could not open -> caller uses the photo as it is).
+  function bbCrop(fileOrBlob){
+    return new Promise(async resolve => {
+      let img;
+      try{ img = await bbLoadImage(fileOrBlob); }catch(err){ resolve(undefined); return; }
+      const k = Math.min(1, 2400 / Math.max(img.width, img.height));
+      let work = document.createElement('canvas'); work.width = Math.round(img.width * k); work.height = Math.round(img.height * k);
+      work.getContext('2d').drawImage(img, 0, 0, work.width, work.height);
+      const ov = document.createElement('div'); ov.className = 'crop-ov'; ov.id = 'cropOverlay';
+      ov.innerHTML = `<div class="crop-top">Drag the corners to crop — or just tap “Use photo”</div>
+        <div class="crop-stage"><div class="crop-wrap" id="cropWrap"><canvas id="cropCanvas"></canvas>
+          <div class="crop-box" id="cropBox"><i class="h tl" data-h="tl"></i><i class="h tr" data-h="tr"></i><i class="h bl" data-h="bl"></i><i class="h br" data-h="br"></i></div></div></div>
+        <div class="crop-bar"><button type="button" class="btn btn-secondary" id="cropCancel">Cancel</button><button type="button" class="btn btn-secondary" id="cropRot">↻ Turn</button><button type="button" class="btn btn-primary" id="cropOk">Use photo</button></div>`;
+      document.body.appendChild(ov); document.body.style.overflow = 'hidden';
+      const wrap = ov.querySelector('#cropWrap'), cv = ov.querySelector('#cropCanvas'), box = ov.querySelector('#cropBox'), stage = ov.querySelector('.crop-stage');
+      const MIN = 0.15;
+      let r = { x1:0, y1:0, x2:1, y2:1 };
+      function paint(){
+        box.style.left = (r.x1 * 100) + '%'; box.style.top = (r.y1 * 100) + '%';
+        box.style.width = ((r.x2 - r.x1) * 100) + '%'; box.style.height = ((r.y2 - r.y1) * 100) + '%';
+      }
+      function layout(){
+        const aw = stage.clientWidth - 16, ah = stage.clientHeight - 16;
+        const s = Math.min(aw / work.width, ah / work.height);
+        wrap.style.width = Math.max(40, Math.floor(work.width * s)) + 'px'; wrap.style.height = Math.max(40, Math.floor(work.height * s)) + 'px';
+        cv.width = work.width; cv.height = work.height; cv.getContext('2d').drawImage(work, 0, 0);
+        paint();
+      }
+      const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+      let drag = null;
+      ov.addEventListener('pointerdown', e => {
+        const h = e.target.getAttribute && e.target.getAttribute('data-h');
+        if(!h && e.target !== box) return;
+        e.preventDefault();
+        drag = { mode: h || 'move', sx: e.clientX, sy: e.clientY, r0: Object.assign({}, r) };
+        try{ e.target.setPointerCapture(e.pointerId); }catch(_){}
+      });
+      ov.addEventListener('pointermove', e => {
+        if(!drag) return;
+        e.preventDefault();
+        const b = wrap.getBoundingClientRect();
+        const fx = clamp((e.clientX - b.left) / b.width, 0, 1), fy = clamp((e.clientY - b.top) / b.height, 0, 1);
+        const r0 = drag.r0;
+        if(drag.mode === 'move'){
+          const dx = (e.clientX - drag.sx) / b.width, dy = (e.clientY - drag.sy) / b.height;
+          const w = r0.x2 - r0.x1, hh = r0.y2 - r0.y1;
+          const nx = clamp(r0.x1 + dx, 0, 1 - w), ny = clamp(r0.y1 + dy, 0, 1 - hh);
+          r = { x1:nx, y1:ny, x2:nx + w, y2:ny + hh };
+        } else {
+          if(drag.mode.includes('l')) r.x1 = clamp(fx, 0, r.x2 - MIN);
+          if(drag.mode.includes('r')) r.x2 = clamp(fx, r.x1 + MIN, 1);
+          if(drag.mode.includes('t')) r.y1 = clamp(fy, 0, r.y2 - MIN);
+          if(drag.mode.includes('b')) r.y2 = clamp(fy, r.y1 + MIN, 1);
+        }
+        paint();
+      });
+      const endDrag = () => { drag = null; };
+      ov.addEventListener('pointerup', endDrag); ov.addEventListener('pointercancel', endDrag);
+      function close(val){
+        window.removeEventListener('resize', layout); document.removeEventListener('keydown', onKey, true);
+        ov.remove(); syncScrollLock(); resolve(val);
+      }
+      function onKey(e){ if(e.key === 'Escape'){ e.stopPropagation(); close(null); } }
+      window.addEventListener('resize', layout); document.addEventListener('keydown', onKey, true);
+      ov.querySelector('#cropCancel').onclick = () => close(null);
+      ov.querySelector('#cropRot').onclick = () => {
+        const n = document.createElement('canvas'); n.width = work.height; n.height = work.width;
+        const c = n.getContext('2d'); c.translate(n.width, 0); c.rotate(Math.PI / 2); c.drawImage(work, 0, 0);
+        work = n; r = { x1:0, y1:0, x2:1, y2:1 }; layout();
       };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
+      ov.querySelector('#cropOk').onclick = async () => {
+        const sx = r.x1 * work.width, sy = r.y1 * work.height, sw = (r.x2 - r.x1) * work.width, sh = (r.y2 - r.y1) * work.height;
+        const sc = Math.min(1, 1600 / sw);
+        const out = document.createElement('canvas'); out.width = Math.max(1, Math.round(sw * sc)); out.height = Math.max(1, Math.round(sh * sc));
+        out.getContext('2d').drawImage(work, sx, sy, sw, sh, 0, 0, out.width, out.height);
+        close(await bbCanvasToBlob(out, 0.85));
+      };
+      layout();
+    });
+  }
+  // One entry point for every photo: optional crop screen, then shrink. Returns a Blob, or null if the person cancelled.
+  async function bbPreparePhoto(file, withCrop){
+    if(withCrop){
+      const c = await bbCrop(file);
+      if(c === null) return null;
+      if(c) return c;
+    }
+    return bbShrink(file);
+  }
+  const bbScrapBlobs = {};
+  async function bbScrapPhoto(input, prefix){
+    const file = input.files && input.files[0]; if(!file) return;
+    let blob = null;
+    try{ blob = await bbPreparePhoto(file, true); }catch(err){ alert('Could not read this photo — please take it again.'); }
+    const prev = document.getElementById(prefix + 'PhotoPrev');
+    if(!blob){ input.value = ''; bbScrapBlobs[prefix] = null; if(prev) prev.style.display = 'none'; return; }
+    bbScrapBlobs[prefix] = blob;
+    if(prev){ prev.src = URL.createObjectURL(blob); prev.style.display = 'block'; }
+  }
+
+  async function handlePhotoSelect(input){
+    const file = input.files && input.files[0];
+    if(!file) return;
+    let blob = null;
+    try{ blob = await bbPreparePhoto(file, true); }catch(err){ alert('Could not read this photo — please take it again.'); }
+    if(!blob){ input.value = ''; return; }
+    pendingPhotoBlob = blob;
+    const prev = document.getElementById('photoPreview');
+    prev.src = URL.createObjectURL(blob);
+    prev.style.display = 'block';
   }
 
   function addReceivingRow(){
@@ -2995,6 +3171,7 @@
 
   // ---------- STOCK OUT: vendor returns & damage write-offs (never linked to a specific delivery) ----------
   function stockOutFormHtml(prefix){
+    bbScrapBlobs[prefix] = null;
     const stockCodes = Array.from(new Set(refData.materials.filter(m => m.category === 'stock' && m.base_item_code).map(m => m.base_item_code))).sort();
     return `
       <input type="hidden" id="${prefix}Category" value="damage_writeoff">
@@ -3007,7 +3184,8 @@
       <label>Reason</label>
       <input type="text" id="${prefix}Reason" placeholder="e.g. water damage in the godown">
       <label>Photo (optional)</label>
-      <input type="file" accept="image/*" capture="environment" id="${prefix}Photo">
+      <input type="file" accept="image/*" capture="environment" id="${prefix}Photo" onchange="bbScrapPhoto(this,'${prefix}')">
+      <img id="${prefix}PhotoPrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">
       <button class="btn btn-primary btn-sm" style="margin-top:6px;" id="${prefix}SubmitBtn" onclick="submitStockOut('${prefix}')">Submit for Approval</button>
       <p class="section-note">A different teammate must approve this. It is only recorded — it does NOT change the vendor ledger. Stock going back to a vendor is not scrap: go back and choose New Stock Defective or Replacement Defective.</p>
     `;
@@ -3018,7 +3196,7 @@
   async function renderStockOutPanel(containerId, prefix){
     const container = document.getElementById(containerId);
     if(!container) return;
-    rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtRecentTypes = ['fresh_fault','customer_defect'];
+    rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtPages = []; rtRecentTypes = ['fresh_fault','customer_defect'];
     container.innerHTML = `
       <div id="rtMain">${rtChoiceHtml()}</div>
       <div class="card2"><h3>Recent Stock Out to vendors</h3><div id="rtRecentList"><div class="loading">Loading…</div></div></div>
@@ -3030,7 +3208,7 @@
   // Repair Received screen (boy tab): stock coming IN from the vendor after being fixed.
   async function renderRepairPanel(){
     const area = document.getElementById('boyFormArea'); if(!area) return;
-    rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtRecentTypes = ['repair_back'];
+    rtMode = 'boy'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtPages = []; rtRecentTypes = ['repair_back'];
     area.innerHTML = `<div id="rtMain"></div>
       <div class="card2"><h3>Recent Repair Received</h3><div id="rtRecentList"><div class="loading">Loading…</div></div></div>`;
     rtPick('repair_back');
@@ -3067,8 +3245,7 @@
     const size = document.getElementById(prefix+'Size').value;
     const qty = Number(document.getElementById(prefix+'Qty').value);
     const reason = document.getElementById(prefix+'Reason').value.trim();
-    const photoInput = document.getElementById(prefix+'Photo');
-    const photoFile = photoInput && photoInput.files && photoInput.files[0];
+    const photoFile = bbScrapBlobs[prefix] || null;
 
     if(!code){ alert('Select a SKU'); return; }
     if(!qty || qty <= 0){ alert('Enter a quantity greater than zero'); return; }
@@ -3083,7 +3260,7 @@
       let photoPath = null;
       if(photoFile){
         const path = generateUUID() + '/stockout.jpg';
-        const { error: eUpload } = await sb.storage.from('receiving-slips').upload(path, photoFile, { contentType: photoFile.type || 'image/jpeg' });
+        const { error: eUpload } = await sb.storage.from('receiving-slips').upload(path, photoFile, { contentType: 'image/jpeg' });
         if(eUpload){ alert('Could not upload photo: ' + eUpload.message); return; }
         photoPath = path;
       }
@@ -3092,6 +3269,7 @@
         p_quantity: qty, p_reason: reason, p_logged_by: me.id, p_photo_path: photoPath
       });
       if(error){ alert('Could not log: ' + error.message); return; }
+      bbScrapBlobs[prefix] = null;
       alert('Logged — a different teammate must approve it. It does not change the vendor ledger.');
       if(prefix === 'boySO') await renderStockOutPanel('boyFormArea', 'boySO');
       else { closeDetailModal(); await renderApprover(); }
@@ -3427,7 +3605,7 @@
     vendor_refused: 'Vendor refused it',
   };
   let rtMode = 'boy';              // 'boy' = boy tab, 'modal' = pop-up opened by an approver
-  let rtChoice = null, rtParent = null, rtSlipBlob = null, rtPileBlob = null;
+  let rtChoice = null, rtParent = null, rtSlipBlob = null, rtPileBlob = null, rtPages = [], rtXl = null;
   let rtEditId = null, rtBanner = {}, rtCache = null, rtAdjRowCount = 0;
   let rtRecentTypes = ['fresh_fault','customer_defect'];
 
@@ -3503,7 +3681,7 @@
       </button>
     </div>`;
   }
-  function rtShowChoice(){ rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; if(rtMain()) rtMain().innerHTML = rtChoiceHtml(); }
+  function rtShowChoice(){ rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtPages = []; if(rtMain()) rtMain().innerHTML = rtChoiceHtml(); }
   function rtScrapForm(){
     rtChoice = 'damage_scrap';
     const prefix = rtMode === 'boy' ? 'boySO' : 'apprSO';
@@ -3516,7 +3694,7 @@
   }
 
   function rtPick(type){
-    rtChoice = type; rtParent = null; rtSlipBlob = null; rtPileBlob = null;
+    rtChoice = type; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtPages = [];
     const t = RT_TYPES[type];
     const vendorOpts = rtVendorsForForm().map(v => `<option value="${v.id}">${rtEsc(v.name)}</option>`).join('');
     const noteLabel = type === 'fresh_fault' ? 'What is wrong? (a few words — must)' : 'Note (if any)';
@@ -3528,11 +3706,11 @@
         <label>Vendor</label>
         <select id="rtVendor" onchange="rtVendorChanged()"><option value="">Select vendor</option>${vendorOpts}</select>
         ${type === 'repair_back' ? '<div id="rtParentWrap"></div>' : ''}
-        <label>How many pairs in total? (the number on the slip)</label>
+        <label>${type === 'customer_defect' ? 'How many pairs in total? (all pages together)' : 'How many pairs in total? (the number on the slip)'}</label>
         <input type="number" inputmode="numeric" id="rtTotal" min="1" placeholder="e.g. 12">
-        <label>Photo of the slip (must)</label>
+        ${type === 'customer_defect' ? rtPagesHtml() : `<label>Photo of the slip (must)</label>
         <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'slip')">
-        <img id="rtSlipPrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">
+        <img id="rtSlipPrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">`}
         <label>${type === 'repair_back' ? 'Photo of the stock coming back (recommended)' : 'Photo of the stock going to the vendor (recommended)'}</label>
         <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'pile')">
         <img id="rtPilePrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">
@@ -3540,6 +3718,50 @@
         <input type="text" id="rtRemarks" maxlength="200" placeholder="${notePh}">
         <button class="btn btn-primary btn-block" id="rtSubmitBtn" onclick="rtSubmit()">Send to Approver</button>
       </div>`;
+  }
+
+  // ----- Replacement Defective: many register-page photos -----
+  const RT_MAX_PAGES = 25;
+  function rtPagesHtml(){
+    return `
+      <label>Photos of the register pages (must)</label>
+      <p class="section-note" style="font-size:12.5px; margin:0 0 6px;">Take a photo of every page of the list. Add as many pages as you need.</p>
+      <div class="pg-btns">
+        <label class="btn btn-primary pg-add">📷 Take a photo<input type="file" accept="image/*" capture="environment" id="rtPageCam" onchange="rtAddPages(this, true)"></label>
+        <label class="btn btn-secondary pg-add">🖼 Pick from gallery<input type="file" accept="image/*" multiple id="rtPageGal" onchange="rtAddPages(this, false)"></label>
+      </div>
+      <div class="pg-count" id="rtPagesCount">No pages added yet.</div>
+      <div class="pg-grid" id="rtPages"></div>`;
+  }
+  function rtRenderPages(){
+    const g = document.getElementById('rtPages'), c = document.getElementById('rtPagesCount'); if(!g) return;
+    c.textContent = rtPages.length ? rtPages.length + (rtPages.length === 1 ? ' page added.' : ' pages added.') + ' Tap ✂ to crop a page, ✕ to remove it.' : 'No pages added yet.';
+    g.innerHTML = rtPages.map((p, i) => `
+      <div class="pg-cell"><div class="pg-img"><img src="${p.url}" alt="Page ${i + 1}"><span class="pg-n">${i + 1}</span></div>
+        <div class="pg-act"><button type="button" onclick="rtCropPage(${i})">✂ Crop</button><button type="button" onclick="rtRemovePage(${i})">✕ Remove</button></div></div>`).join('');
+  }
+  async function rtAddPages(input, camera){
+    const files = Array.from(input.files || []); input.value = '';
+    if(!files.length) return;
+    const c = document.getElementById('rtPagesCount'); if(c) c.textContent = 'Adding photos…';
+    for(const f of files){
+      if(rtPages.length >= RT_MAX_PAGES){ alert('You can add up to ' + RT_MAX_PAGES + ' pages.'); break; }
+      try{
+        const blob = await bbPreparePhoto(f, camera && files.length === 1);   // a photo just taken opens the crop screen; a gallery pick is added as it is (✂ is on each page)
+        if(blob) rtPages.push({ blob, url: URL.createObjectURL(blob) });
+      }catch(err){ alert('Could not read one photo — please take it again.'); }
+    }
+    rtRenderPages();
+  }
+  async function rtCropPage(i){
+    const p = rtPages[i]; if(!p) return;
+    const r = await bbCrop(p.blob);
+    if(r === undefined){ alert('Could not open this photo to crop it.'); return; }
+    if(r){ URL.revokeObjectURL(p.url); rtPages[i] = { blob: r, url: URL.createObjectURL(r) }; rtRenderPages(); }
+  }
+  function rtRemovePage(i){
+    if(!rtPages[i] || !confirm('Remove page ' + (i + 1) + '?')) return;
+    URL.revokeObjectURL(rtPages[i].url); rtPages.splice(i, 1); rtRenderPages();
   }
 
   async function rtVendorChanged(){
@@ -3562,24 +3784,14 @@
   }
 
   // Downscale + re-encode as JPEG (same as the delivery photo) so uploads stay quick on a phone.
-  function rtPhoto(input, which){
+  async function rtPhoto(input, which){
     const file = input.files && input.files[0]; if(!file) return;
-    const reader = new FileReader();
-    reader.onload = e => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, 1600 / img.width);
-        const c = document.createElement('canvas'); c.width = img.width * scale; c.height = img.height * scale;
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        c.toBlob(blob => {
-          if(which === 'slip') rtSlipBlob = blob; else rtPileBlob = blob;
-          const p = document.getElementById(which === 'slip' ? 'rtSlipPrev' : 'rtPilePrev');
-          if(p){ p.src = URL.createObjectURL(blob); p.style.display = 'block'; }
-        }, 'image/jpeg', 0.85);
-      };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
+    let blob = null;
+    try{ blob = await bbPreparePhoto(file, true); }catch(err){ alert('Could not read this photo — please take it again.'); }
+    if(!blob){ input.value = ''; return; }
+    if(which === 'slip') rtSlipBlob = blob; else rtPileBlob = blob;
+    const p = document.getElementById(which === 'slip' ? 'rtSlipPrev' : 'rtPilePrev');
+    if(p){ p.src = URL.createObjectURL(blob); p.style.display = 'block'; }
   }
 
   function rtSubmit(){
@@ -3589,13 +3801,15 @@
     if(!vendorId){ alert('Choose the vendor'); return; }
     if(rtChoice === 'repair_back' && !rtParent){ alert('Tap the return this stock is coming back from'); return; }
     if(!total || total <= 0 || total !== Math.floor(total)){ alert('Write the total number of pairs from the slip'); return; }
-    if(!rtSlipBlob){ alert('Take a photo of the slip first'); return; }
+    if(rtChoice === 'customer_defect'){ if(!rtPages.length){ alert('Add a photo of the register pages first'); return; } }
+    else if(!rtSlipBlob){ alert('Take a photo of the slip first'); return; }
     if(rtChoice === 'fresh_fault' && !remarks){ alert('Write what is wrong — a few words'); return; }
     const body = `
       <div style="margin-bottom:10px;">${rtBadge(rtChoice, true)}</div>
       <p style="margin:0 0 6px; font-size:15px;"><b>${rtEsc(vendorName(vendorId))}</b></p>
       <div class="modal-total">Total: ${total} pairs</div>
-      <p class="section-note">An approver will read the slip photo and write the designs. Check the number and the type above.</p>`;
+      ${rtChoice === 'customer_defect' ? `<p style="margin:6px 0;">${rtPages.length} register ${rtPages.length === 1 ? 'page' : 'pages'}</p>` : ''}
+      <p class="section-note">${rtChoice === 'customer_defect' ? 'An approver will read the register pages and add the designs. Check the number and the type above.' : 'An approver will read the slip photo and write the designs. Check the number and the type above.'}</p>`;
     showConfirmModal('Check before sending', body, () => rtDoSubmit(vendorId, total, remarks), 'Yes, send it');
   }
 
@@ -3606,10 +3820,23 @@
     if(btn){ btn.disabled = true; btn.textContent = 'Sending…'; }
     try{
       const sid = generateUUID();
-      const slipPath = sid + '/return-slip.jpg';
+      let slipPath, morePaths = null;
       let pilePath = null;
-      const up1 = await sb.storage.from('receiving-slips').upload(slipPath, rtSlipBlob, { contentType:'image/jpeg' });
-      if(up1.error){ alert('Could not upload the slip photo: ' + up1.error.message); return; }
+      if(rtChoice === 'customer_defect'){
+        const paths = [];
+        for(let i = 0; i < rtPages.length; i++){
+          if(btn) btn.textContent = 'Sending photo ' + (i + 1) + ' of ' + rtPages.length + '…';
+          const pth = sid + '/return-page-' + (i + 1) + '.jpg';
+          const upn = await sb.storage.from('receiving-slips').upload(pth, rtPages[i].blob, { contentType:'image/jpeg' });
+          if(upn.error){ alert('Could not upload page ' + (i + 1) + ': ' + upn.error.message + '. Nothing was sent — please try again.'); return; }
+          paths.push(pth);
+        }
+        slipPath = paths[0]; morePaths = paths.slice(1);
+      } else {
+        slipPath = sid + '/return-slip.jpg';
+        const up1 = await sb.storage.from('receiving-slips').upload(slipPath, rtSlipBlob, { contentType:'image/jpeg' });
+        if(up1.error){ alert('Could not upload the slip photo: ' + up1.error.message); return; }
+      }
       if(rtPileBlob){
         pilePath = sid + '/return-pile.jpg';
         const up2 = await sb.storage.from('receiving-slips').upload(pilePath, rtPileBlob, { contentType:'image/jpeg' });
@@ -3617,9 +3844,11 @@
       }
       const { data, error } = await sb.rpc('log_vendor_return', {
         p_client_submission_id: sid, p_type: rtChoice, p_vendor_id: vendorId, p_total: total,
-        p_slip_path: slipPath, p_extra_path: pilePath, p_remarks: remarks || null, p_parent_id: rtChoice === 'repair_back' ? rtParent : null
+        p_slip_path: slipPath, p_extra_path: pilePath, p_remarks: remarks || null, p_parent_id: rtChoice === 'repair_back' ? rtParent : null,
+        ...(morePaths && morePaths.length ? { p_more_paths: morePaths } : {})
       });
       if(error){ alert('Could not send: ' + error.message); return; }
+      rtPages = [];
       if(rtMode === 'boy'){ const wasRepair = rtChoice === 'repair_back'; showInlineSuccess(() => wasRepair ? renderRepairPanel() : renderStockOutPanel('boyFormArea', 'boySO')); }
       else { closeDetailModal(); alert('Sent — ' + data.ref_code + ' is waiting for approval.'); await renderApprover(); }
     }catch(err){
@@ -3681,7 +3910,7 @@
     }
   }
   function openReturnLogModal(kind){
-    rtMode = 'modal'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null;
+    rtMode = 'modal'; rtChoice = null; rtParent = null; rtSlipBlob = null; rtPileBlob = null; rtPages = [];
     if(kind === 'repair'){ detailBody().innerHTML = '<div id="rtMain"></div>'; rtPick('repair_back'); }
     else detailBody().innerHTML = `<div id="rtMain">${rtChoiceHtml()}</div>`;
   }
@@ -3694,11 +3923,12 @@
     else { showInfoModal('Loading…', '<div class="loading">Loading…</div>'); }
     const fail = msg => { if(isDetail) detailBody().innerHTML = `<div class="card2"><div class="empty">${rtEsc(msg)}</div></div>`; else showInfoModal('Error', `<div class="empty">${rtEsc(msg)}</div>`); };
     try{
-      const [{ data: ret, error }, { data: lines }, { data: apprs }, { data: kids }] = await Promise.all([
+      const [{ data: ret, error }, { data: lines }, { data: apprs }, { data: kids }, { data: pages }] = await Promise.all([
         sb.from('vendor_returns').select('*').eq('id', id).single(),
         sb.from('vendor_return_lines').select('*').eq('return_id', id).order('entered_at', { ascending:true }),
         sb.from('vendor_return_approvals').select('*').eq('return_id', id).order('step_number', { ascending:true }),
         sb.from('vendor_returns').select('*').eq('parent_return_id', id).order('created_at', { ascending:true }),
+        sb.from('vendor_return_photos').select('*').eq('return_id', id).order('sort_order', { ascending:true }),
       ]);
       if(error){ fail(error.message); return; }
       let parent = null;
@@ -3722,7 +3952,12 @@
 
       const [slipUrl, pileUrl] = await Promise.all([rtSignedUrl(ret.slip_photo_path), rtSignedUrl(ret.extra_photo_path)]);
       const img = (url, cap) => url ? `<div style="font-size:11px; color:var(--bb-ink-muted); margin:6px 0 3px;">${cap}</div><img src="${url}" style="width:100%; max-height:280px; object-fit:contain; border-radius:8px; border:1.5px solid var(--bb-line); background:#000;">` : '';
-      const photoHtml = img(slipUrl, 'Slip photo (tap to zoom)') + img(pileUrl, 'Photo of the stock');
+      let photoHtml = img(slipUrl, 'Slip photo (tap to zoom)') + img(pileUrl, 'Photo of the stock');
+      if(ret.return_type === 'customer_defect' && (pages || []).length){
+        const urls = await Promise.all(pages.map(p => rtSignedUrl(p.path)));
+        photoHtml = `<div style="font-size:11px; color:var(--bb-ink-muted); margin:6px 0 3px;">Register pages (${urls.length}) — tap a page to zoom, then swipe or use the arrows</div>
+          <div class="pg-view">${urls.map((u, i) => u ? `<div class="pg-vcell"><img src="${u}" loading="lazy" data-lbgrp="pg${id}" alt="Page ${i + 1}"><span>${i + 1}</span></div>` : '').join('')}</div>` + img(pileUrl, 'Photo of the stock');
+      }
 
       const remarkLabel = ret.return_type === 'fresh_fault' ? 'What is wrong' : ret.return_type === 'adjustment' ? 'What was agreed' : 'Note';
       const lineRows = (lines || []).map(l => {
@@ -3828,13 +4063,15 @@
 
   function rtBreakdownFormHtml(ret, existing, isEdit){
     const total = ret.total_quantity_reported;
-    const words = ret.return_type === 'customer_defect'
-      ? "Write each design you can read on the slip or see in the stock photo. Pairs you cannot tell go in “Can't identify” — they stay on the Ledger as UNSORTED until you find out."
+    const isCD = ret.return_type === 'customer_defect';
+    const words = isCD
+      ? "Attach the Excel list (SKU and UNITS) made from the register pages. The same SKU can come many times — we add them up. Pairs you cannot tell go in “Can't identify” — they stay on the Ledger as UNSORTED until you find out."
       : 'Read the slip photo and write each design and how many pairs. It must add up to the slip total.';
     return `
       <div id="rtActionArea">
         <h4>${isEdit ? 'Edit SKU Breakdown' : 'SKU Breakdown'}</h4>
         <p class="section-note">${words}</p>
+        ${isCD ? rtExcelBoxHtml() + `<details id="rtManual" ${isEdit ? 'open' : ''} style="margin-top:10px;"><summary class="rt-sum">Or type the list by hand</summary>` : ''}
         <div style="display:flex; justify-content:center; gap:8px; margin-bottom:8px;">
           <div style="width:150px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">SKU</div></div>
           <div style="width:70px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">Qty</div></div>
@@ -3847,6 +4084,7 @@
           <input type="number" inputmode="numeric" id="rtUnsortedQty" min="0" placeholder="0" oninput="updateBreakdownTotal()" style="width:110px;">` : ''}
         <div class="modal-total" id="breakdownTotal" data-target="${total}" style="margin-top:8px;">Total: 0 / ${total}</div>
         <button class="btn btn-primary btn-block" id="rtSaveBdBtn" style="margin-top:10px;" onclick="rtSaveBreakdown('${ret.id}', ${total})">Save Breakdown</button>
+        ${isCD ? '</details>' : ''}
         ${isEdit ? `<button class="btn btn-secondary btn-block" style="margin-top:8px;" onclick="rtEditId=null; renderReturnDetail('${ret.id}','detail')">Cancel</button>` : ''}
         <button class="btn btn-secondary btn-block" style="margin-top:8px; color:var(--bb-rust); border-color:var(--bb-rust);" onclick="rtReject('${ret.id}')">Reject</button>
       </div>`;
@@ -3861,6 +4099,144 @@
     });
     const un = document.getElementById('rtUnsortedQty');
     if(un && Number(un.value) > 0) lines.push({ base_item_code: 'UNSORTED', quantity: Number(un.value) });
+    return rtSendBreakdown(id, total, lines, 'rtSaveBdBtn', 'Save Breakdown');
+  }
+
+  // ----- Excel list for Replacement Defective -----
+  function rtExcelBoxHtml(){
+    return `
+      <div class="xl-box">
+        <b>Attach Excel list</b>
+        <p class="section-note" style="margin:4px 0 8px; font-size:12.5px;">Two columns: <b>SKU</b> and <b>UNITS</b>. Use the sample file if you are not sure.</p>
+        <div class="pg-btns" style="margin-bottom:4px;">
+          <label class="btn btn-primary pg-add">📎 Attach Excel<input type="file" accept=".xlsx,.xls,.csv" id="rtXlInput" onchange="rtExcelPicked(this)"></label>
+          <button type="button" class="btn btn-secondary pg-add" id="rtXlSample" onclick="rtDownloadSample()">⬇ Sample Excel</button>
+        </div>
+        <div id="rtXlOut"></div>
+      </div>`;
+  }
+  function rtDownloadSample(){
+    try{
+      const ws = XLSX.utils.aoa_to_sheet([['SKU', 'UNITS']]);
+      ws['!cols'] = [{ wch:16 }, { wch:10 }];
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+      XLSX.writeFile(wb, 'Sample_Excel_Format_for_Defective_Replacement.xlsx');
+    }catch(err){ alert('Could not make the sample file: ' + err.message); }
+  }
+  function rtKnownCodes(){ return new Set(refData.materials.filter(m => m.category === 'stock' && m.base_item_code).map(m => m.base_item_code)); }
+  function rtNormCode(raw){
+    let c = String(raw == null ? '' : raw).trim().toUpperCase().replace(/\s+/g, '');
+    if(/^\d+$/.test(c)) c = 'LS' + c;
+    c = c.replace(/^LS[-_]/, 'LS');
+    return c;
+  }
+  function rtParseUnits(v){
+    if(typeof v === 'number') return v;
+    const s = String(v == null ? '' : v).trim().replace(/,/g, '');
+    if(s === '') return NaN;
+    return /^\d+(\.0+)?$/.test(s) ? Number(s) : NaN;
+  }
+  async function rtExcelPicked(input){
+    const file = input.files && input.files[0]; if(!file) return;
+    const out = document.getElementById('rtXlOut');
+    try{
+      if(typeof XLSX === 'undefined' || !XLSX.read) throw new Error('The Excel reader did not load — check the internet and try again');
+      const wb = XLSX.read(await file.arrayBuffer(), { type:'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const aoa = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:'' });
+      // find the header row (SKU / UNITS) in the first 10 rows; otherwise use columns A and B
+      let skuCol = 0, unitsCol = 1, start = 0;
+      for(let i = 0; i < Math.min(10, aoa.length); i++){
+        const cells = (aoa[i] || []).map(x => String(x).trim().toUpperCase());
+        const a = cells.findIndex(x => ['SKU', 'SKU CODE', 'CODE', 'ITEM', 'DESIGN'].includes(x));
+        const b = cells.findIndex(x => ['UNITS', 'UNIT', 'QTY', 'QUANTITY', 'PAIRS'].includes(x));
+        if(a >= 0 && b >= 0){ skuCol = a; unitsCol = b; start = i + 1; break; }
+      }
+      const known = rtKnownCodes();
+      const rows = [], bad = [];
+      for(let i = start; i < aoa.length; i++){
+        const rawSku = (aoa[i] || [])[skuCol], rawUnits = (aoa[i] || [])[unitsCol];
+        const skuEmpty = String(rawSku == null ? '' : rawSku).trim() === '', unitsEmpty = String(rawUnits == null ? '' : rawUnits).trim() === '';
+        if(skuEmpty && unitsEmpty) continue;
+        const n = i + 1;
+        let code = rtNormCode(rawSku);
+        const units = rtParseUnits(rawUnits);
+        if(skuEmpty){ bad.push({ n, raw: String(rawUnits), why: 'SKU is empty' }); continue; }
+        if(!(units > 0) || units !== Math.floor(units)){ bad.push({ n, raw: String(rawSku) + ' / ' + String(rawUnits), why: unitsEmpty ? 'UNITS is empty' : 'UNITS must be a whole number above 0' }); continue; }
+        if(!known.has(code)){   // "LS1078-39" -> LS1078 when that design exists
+          const m = code.match(/^(.+?)[-_\/]\d{2}$/);
+          if(m && known.has(m[1])) code = m[1];
+        }
+        rows.push({ n, raw: String(rawSku).trim(), code, units, moved: false });
+      }
+      if(!rows.length && !bad.length){ out.innerHTML = '<div class="xl-note xl-bad">No rows found. The first sheet needs a SKU column and a UNITS column.</div>'; rtXl = null; return; }
+      const ret = rtCache && rtCache.ret;
+      rtXl = { retId: ret.id, total: Number(ret.total_quantity_reported), rows, bad, name: file.name, extraUnsorted: 0 };
+      rtXlRender();
+    }catch(err){
+      rtXl = null;
+      if(out) out.innerHTML = `<div class="xl-note xl-bad">Could not read this file: ${rtEsc(err.message)}</div>`;
+    }
+    input.value = '';
+  }
+  function rtXlAgg(){
+    const known = rtKnownCodes(); const agg = {};
+    rtXl.rows.forEach(r => {
+      const code = r.moved ? 'UNSORTED' : r.code;
+      const a = agg[code] || (agg[code] = { code, units: 0, rows: 0, known: code === 'UNSORTED' || known.has(code) });
+      a.units += r.units; a.rows++;
+    });
+    if(rtXl.extraUnsorted > 0){ const a = agg.UNSORTED || (agg.UNSORTED = { code:'UNSORTED', units: 0, rows: 0, known: true }); a.units += rtXl.extraUnsorted; }
+    return agg;
+  }
+  function rtXlRender(){
+    const out = document.getElementById('rtXlOut'); if(!out || !rtXl) return;
+    const agg = rtXlAgg(), list = Object.values(agg);
+    const unknown = list.filter(a => !a.known).sort((a, b) => a.code.localeCompare(b.code));
+    const good = list.filter(a => a.known).sort((a, b) => a.code === 'UNSORTED' ? 1 : b.code === 'UNSORTED' ? -1 : a.code.localeCompare(b.code));
+    const sum = list.reduce((s, a) => s + a.units, 0), diff = rtXl.total - sum;
+    const canSave = !unknown.length && !rtXl.bad.length && diff === 0;
+    const codes = Array.from(rtKnownCodes());
+    rtXl._unknown = unknown.map(a => a.code);
+    const badHtml = rtXl.bad.length ? `<div class="xl-note xl-bad"><b>${rtXl.bad.length} row${rtXl.bad.length > 1 ? 's' : ''} could not be used.</b> Fix ${rtXl.bad.length > 1 ? 'them' : 'it'} in the Excel and attach the file again:<br>${rtXl.bad.slice(0, 8).map(b => `Row ${b.n}: ${rtEsc(b.raw)} — ${b.why}`).join('<br>')}${rtXl.bad.length > 8 ? '<br>…' : ''}</div>` : '';
+    const unkHtml = unknown.map((a, i) => {
+      const sug = findClosestCode(a.code, codes);
+      return `<div class="xl-unk"><b>${rtEsc(a.code)}</b> is not a known SKU (${a.units} pairs, ${a.rows} row${a.rows > 1 ? 's' : ''}).
+        <div class="row">${sug ? `<button type="button" class="btn btn-secondary btn-sm" onclick="rtXlFix(${i},'set','${rtEsc(sug)}')">Use ${rtEsc(sug)}</button>` : ''}
+        <input type="text" placeholder="type the right code" id="rtXlFix${i}" autocapitalize="characters"><button type="button" class="btn btn-secondary btn-sm" onclick="rtXlFix(${i},'typed')">Fix</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="rtXlFix(${i},'move')">Can't identify</button></div></div>`;
+    }).join('');
+    let totalNote;
+    if(diff === 0) totalNote = `<div class="xl-note xl-ok">✓ The list adds up to <b>${sum}</b> pairs — same as the total the boy wrote.</div>`;
+    else if(diff > 0) totalNote = `<div class="xl-note xl-bad">The list adds up to <b>${sum}</b> pairs but the boy wrote <b>${rtXl.total}</b>. <b>${diff}</b> pairs are missing.
+        <div style="margin-top:6px;"><button type="button" class="btn btn-secondary btn-sm" style="min-height:40px;" onclick="rtXl.extraUnsorted += ${diff}; rtXlRender()">Put the ${diff} missing pairs in “Can't identify”</button></div></div>`;
+    else totalNote = `<div class="xl-note xl-bad">The list adds up to <b>${sum}</b> pairs but the boy wrote only <b>${rtXl.total}</b> — <b>${-diff}</b> too many. Check the Excel against the register pages, or reject this and ask the boy to log it again.</div>`;
+    out.innerHTML = `
+      <div style="font-size:12px; color:var(--bb-ink-muted); margin-top:6px;">${rtEsc(rtXl.name)} · ${rtXl.rows.length} row${rtXl.rows.length === 1 ? '' : 's'} read · ${good.length + unknown.length} different SKUs</div>
+      ${badHtml}${unkHtml}
+      <div class="xl-tbl-wrap"><table><tr><th>SKU</th><th>Pairs</th><th>Rows</th></tr>
+        ${good.map(a => `<tr><td>${a.code === 'UNSORTED' ? "Can't identify (UNSORTED)" : rtEsc(a.code)}</td><td>${a.units}</td><td>${a.rows || ''}</td></tr>`).join('')}
+        <tr style="font-weight:700;"><td>Total</td><td>${sum}</td><td></td></tr></table></div>
+      ${totalNote}
+      <button class="btn btn-primary btn-block" id="rtXlSaveBtn" ${canSave ? '' : 'disabled'} onclick="rtXlSave()">Save this list</button>`;
+  }
+  function rtXlFix(i, how){
+    const code = rtXl && rtXl._unknown[i]; if(!code) return;
+    if(how === 'move'){ rtXl.rows.forEach(r => { if(!r.moved && r.code === code) r.moved = true; }); }
+    else {
+      let nc = how === 'typed' ? rtNormCode((document.getElementById('rtXlFix' + i) || {}).value) : rtNormCode(arguments[2]);
+      if(!rtKnownCodes().has(nc)){ alert('“' + nc + '” is not a known SKU — check the code.'); return; }
+      rtXl.rows.forEach(r => { if(!r.moved && r.code === code) r.code = nc; });
+    }
+    rtXlRender();
+  }
+  async function rtXlSave(){
+    if(!rtXl) return;
+    const lines = Object.values(rtXlAgg()).map(a => ({ base_item_code: a.code, quantity: a.units }));
+    return rtSendBreakdown(rtXl.retId, rtXl.total, lines, 'rtXlSaveBtn', 'Save this list');
+  }
+
+  async function rtSendBreakdown(id, total, lines, btnId, btnLabel){
     if(!lines.length){ alert('Add at least one SKU and quantity'); return; }
     const known = new Set(refData.materials.filter(m => m.category === 'stock').map(m => m.base_item_code));
     const unknown = Array.from(new Set(lines.map(l => l.base_item_code).filter(c => c !== 'UNSORTED' && !known.has(c))));
@@ -3869,15 +4245,15 @@
     if(sum !== total){ alert('Your breakdown totals ' + sum + ', but the slip says ' + total + '. They must match exactly.'); return; }
     if(writeInFlight) return;
     writeInFlight = true;
-    const btn = document.getElementById('rtSaveBdBtn'); if(btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
+    const btn = document.getElementById(btnId); if(btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
     try{
       const { data, error } = await sb.rpc('save_vendor_return_breakdown', { p_return_id: id, p_lines: lines });
       if(error){ alert('Could not save: ' + error.message); return; }
       rtBanner[id] = (data && data.warnings) || [];
-      rtEditId = null;
+      rtEditId = null; rtXl = null;
       await renderReturnDetail(id, 'detail');
     }catch(err){ alert('Something went wrong: ' + err.message); }
-    finally{ writeInFlight = false; const b = document.getElementById('rtSaveBdBtn'); if(b){ b.disabled = false; b.textContent = 'Save Breakdown'; } }
+    finally{ writeInFlight = false; const b = document.getElementById(btnId); if(b){ b.disabled = false; b.textContent = btnLabel; } }
   }
 
   async function rtApprove(id){
@@ -4350,7 +4726,7 @@
     <div id="detailModalBody"></div>
   </div>
 </div>
-<div id="lightbox" onclick="this.classList.remove('open')"><span class="lb-hint">tap to close</span><img id="lightboxImg" alt="Slip photo"></div>
+<div id="lightbox" onclick="this.classList.remove('open')"><span class="lb-hint" id="lbHint">tap to close</span><button type="button" class="lb-nav lb-prev" onclick="lbNav(-1,event)" aria-label="Previous page">‹</button><img id="lightboxImg" alt="Photo"><button type="button" class="lb-nav lb-next" onclick="lbNav(1,event)" aria-label="Next page">›</button></div>
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal-box">
     <h3 id="modalTitle"></h3>
