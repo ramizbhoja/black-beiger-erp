@@ -3768,10 +3768,12 @@
         <p class="section-note" style="margin-top:8px; font-size:13px;">${t.who}</p>
         <label>Vendor</label>
         <select id="rtVendor" onchange="rtVendorChanged()"><option value="">Select vendor</option>${vendorOpts}</select>
-        <label>Date</label>
-        <input type="date" id="rtEntryDate" value="${rtToday()}" max="${rtToday()}">
-        <label>${type === 'customer_defect' ? 'How many pairs in total? (all pages together)' : 'How many pairs in total? (the number on the slip)'}</label>
-        <input type="number" inputmode="numeric" id="rtTotal" min="1" placeholder="e.g. 12">
+        <div style="display:flex; gap:8px;">
+          <div style="flex:1;"><label>Date</label><input type="date" id="rtEntryDate" value="${rtToday()}" max="${rtToday()}"></div>
+          <div style="flex:1;"><label>Slip No.</label><input type="text" inputmode="numeric" id="rtSlipNo" maxlength="40" placeholder="e.g. 441"></div>
+        </div>
+        <label>Total</label>
+        <input type="number" inputmode="numeric" id="rtTotal" min="1" placeholder="e.g. 12 pairs">
         ${type === 'customer_defect' ? rtPagesHtml() : `<label>Photo of the slip (must)</label>
         <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'slip')">
         <img id="rtSlipPrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">`}
@@ -4072,18 +4074,19 @@
     if(rtChoice === 'customer_defect'){ if(!rtPages.length){ alert('Add a photo of the register pages first'); return; } }
     else if(!rtSlipBlob){ alert('Take a photo of the slip first'); return; }
     const entryDate = document.getElementById('rtEntryDate').value || rtToday();
+    const slipNo = document.getElementById('rtSlipNo').value.trim();
     if(entryDate > rtToday()){ alert('The date cannot be in the future'); return; }
     const body = `
       <div style="margin-bottom:10px;">${rtBadge(rtChoice, true)}</div>
       <p style="margin:0 0 6px; font-size:15px;"><b>${rtEsc(vendorName(vendorId))}</b></p>
       <div class="modal-total">Total: ${total} pairs</div>
-      <p style="margin:6px 0;">Date: <b>${fmtDate(entryDate)}</b></p>
+      <p style="margin:6px 0;">Date: <b>${fmtDate(entryDate)}</b>${slipNo ? ' &nbsp;·&nbsp; Slip No.: <b>' + rtEsc(slipNo) + '</b>' : ''}</p>
       ${rtChoice === 'customer_defect' ? `<p style="margin:6px 0;">${rtPages.length} register ${rtPages.length === 1 ? 'page' : 'pages'}</p>` : ''}
       <p class="section-note">${rtChoice === 'customer_defect' ? 'An approver will read the register pages and add the designs. Check the number and the type above.' : 'An approver will read the slip photo and write the designs. Check the number and the type above.'}</p>`;
-    showConfirmModal('Check before sending', body, () => rtDoSubmit(vendorId, total, remarks, entryDate), 'Yes, send it');
+    showConfirmModal('Check before sending', body, () => rtDoSubmit(vendorId, total, remarks, entryDate, slipNo), 'Yes, send it');
   }
 
-  async function rtDoSubmit(vendorId, total, remarks, entryDate){
+  async function rtDoSubmit(vendorId, total, remarks, entryDate, slipNo){
     if(writeInFlight) return;
     writeInFlight = true;
     const btn = document.getElementById('rtSubmitBtn');
@@ -4114,7 +4117,7 @@
       }
       const { data, error } = await sb.rpc('log_vendor_return', {
         p_client_submission_id: sid, p_type: rtChoice, p_vendor_id: vendorId, p_total: total,
-        p_slip_path: slipPath, p_extra_path: pilePath, p_remarks: remarks || null, p_parent_id: null, p_entry_date: entryDate || null,
+        p_slip_path: slipPath, p_extra_path: pilePath, p_remarks: remarks || null, p_parent_id: null, p_entry_date: entryDate || null, p_slip_no: slipNo || null,
         ...(morePaths && morePaths.length ? { p_more_paths: morePaths } : {})
       });
       if(error){ alert('Could not send: ' + error.message); return; }
@@ -4140,7 +4143,7 @@
     el.innerHTML = data.map(r => `
       <div class="list-item" style="cursor:pointer;" onclick="renderReturnDetail('${r.id}','info')">
         <div class="top"><b>${rtEsc(vendorName(r.vendor_id))}</b>${rtBadge(r.return_type)}</div>
-        <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${fmtDate(r.entry_date || r.created_at)} · ${rtStatusWords(r)}${revChip(revm[r.id])}</div>
+        <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${r.slip_no ? 'slip ' + rtEsc(r.slip_no) + ' · ' : ''}${fmtDate(r.entry_date || r.created_at)} · ${rtStatusWords(r)}${revChip(revm[r.id])}</div>
         ${r.status === 'rejected' && r.rejection_reason ? `<div class="meta" style="color:var(--bb-rust);">Rejected: "${rtEsc(r.rejection_reason)}"</div>` : ''}
       </div>`).join('');
   }
@@ -4165,7 +4168,7 @@
         pendEl.innerHTML = pend.map(r => `
           <div class="list-item" style="cursor:pointer;" onclick="openReturnDetail('${r.id}')">
             <div class="top"><b>${rtEsc(vendorName(r.vendor_id))}</b>${rtBadge(r.return_type)}</div>
-            <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${fmtDate(r.entry_date || r.created_at)} · ${hasLines.has(r.id) ? 'approvals so far: ' + (apCount[r.id] || 0) : 'needs SKU breakdown'}${revChip(revm[r.id])}</div>
+            <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${r.slip_no ? 'slip ' + rtEsc(r.slip_no) + ' · ' : ''}${fmtDate(r.entry_date || r.created_at)} · ${hasLines.has(r.id) ? 'approvals so far: ' + (apCount[r.id] || 0) : 'needs SKU breakdown'}${revChip(revm[r.id])}</div>
           </div>`).join('');
       }
       const roots = await rtLoadOpenRoots();
@@ -4315,7 +4318,7 @@
         <div class="card2">
           <div class="top" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">${rtBadge(ret.return_type, true)}<span class="badge ${ret.voided_at ? 'rejected' : ret.status === 'posted' ? 'approved' : ret.status === 'rejected' ? 'rejected' : 'pending'}">${rtStatusWords(ret)}</span></div>
           <h3 style="margin-top:10px;">${rtEsc(vendorName(ret.vendor_id))} · ${ret.ref_code}</h3>
-          <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">logged by ${rtEsc(userName(ret.created_by))} · ${fmtDate(ret.entry_date || ret.created_at)}${ret.total_quantity_reported ? (revs.length ? ' · total now: <b>' + ret.total_quantity_reported + '</b> pairs (was ' + (revs[revs.length - 1].old_total == null ? '?' : revs[revs.length - 1].old_total) + ')' : ' · total on slip: <b>' + ret.total_quantity_reported + '</b> pairs') : ''}</div>
+          <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">logged by ${rtEsc(userName(ret.created_by))} · ${fmtDate(ret.entry_date || ret.created_at)}${ret.slip_no ? ' · slip no. <b>' + rtEsc(ret.slip_no) + '</b>' : ''}${ret.total_quantity_reported ? (revs.length ? ' · total now: <b>' + ret.total_quantity_reported + '</b> pairs (was ' + (revs[revs.length - 1].old_total == null ? '?' : revs[revs.length - 1].old_total) + ')' : ' · total on slip: <b>' + ret.total_quantity_reported + '</b> pairs') : ''}</div>
           ${ret.remarks ? `<div class="list-item" style="cursor:default;"><span style="font-size:11px; color:var(--bb-ink-muted);">${remarkLabel}</span><br>${rtEsc(ret.remarks)}</div>` : ''}
           ${parentHtml}
           ${revBanner}
