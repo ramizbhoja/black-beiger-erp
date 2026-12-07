@@ -3774,10 +3774,10 @@
         </div>
         <label>Total</label>
         <input type="number" inputmode="numeric" id="rtTotal" min="1" placeholder="e.g. 12 pairs">
-        ${type === 'customer_defect' ? rtPagesHtml() : `<label>Photo of the slip (must)</label>
+        ${type === 'customer_defect' ? rtPagesHtml() : `<label style="font-weight:800; color:var(--bb-ink); font-size:11.5px;">Photo of the slip (must)</label>
         <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'slip')">
         <img id="rtSlipPrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">`}
-        <label>${type === 'repair_back' ? 'Photo of the stock coming back (recommended)' : 'Photo of the stock going to the vendor (recommended)'}</label>
+        <label style="font-weight:400;">Photo of Shoes (If Any)</label>
         <input type="file" accept="image/*" capture="environment" onchange="rtPhoto(this,'pile')">
         <img id="rtPilePrev" style="display:none; width:100%; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:10px;">
         <label>${noteLabel}</label>
