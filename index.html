@@ -176,6 +176,18 @@
   #lightbox.lb-multi .lb-nav{display:block;}
   #lightbox .lb-prev{left:6px;} #lightbox .lb-next{right:6px;}
   /* crop screen */
+  /* revise: corrected slip + new total before posting */
+  .rev-chip{display:inline-block; background:#FFF0C2; color:#7A5A00; border:1px solid #E0B84A; border-radius:999px; font-size:10.5px; font-weight:700; padding:1px 8px; margin-left:6px; white-space:nowrap; vertical-align:middle;}
+  .rev-box{position:relative; margin:4px 0 10px;}
+  .rev-tag{position:absolute; top:8px; left:8px; z-index:2; background:#B8860B; color:#fff; font-size:11px; font-weight:700; border-radius:10px; padding:2px 10px; pointer-events:none;}
+  .rev-img{width:100%; max-height:280px; object-fit:contain; border-radius:8px; border:2px solid #E0B84A; background:#000; display:block; cursor:zoom-in;}
+  .rev-cap{font-size:11px; color:var(--bb-ink-muted); margin:6px 0 3px;}
+  .rev-banner{background:#FFF6DC; border:1.5px solid #E0B84A; border-radius:10px; padding:10px 12px; margin:0 0 10px; font-size:13px; line-height:1.45;}
+  .rev-old{margin:0 0 10px;}
+  .rev-old summary, .rev-hist summary{cursor:pointer; font-weight:700; font-size:13px; padding:10px 0; min-height:44px; box-sizing:border-box;}
+  .rev-hist{border-left:4px solid #E0B84A;}
+  .rev-btn{margin:2px 0 12px; border-color:#B8860B !important; color:#7A5A00 !important; min-height:46px;}
+  .card2.accent-rev{border-top:3px solid #E0B84A;}
   .crop-ov{position:fixed; inset:0; z-index:600; background:#000; display:flex; flex-direction:column;}
   .crop-top{color:#F3EEE2; font-size:13px; text-align:center; padding:10px 12px;}
   .crop-stage{flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:8px; touch-action:none;}
@@ -435,8 +447,9 @@
     // 520px min-width meant for wide, many-column tables, which on a
     // narrow 2-column table just stretches a big gap between the
     // columns and forces pointless side-scrolling inside the modal.
+    if(grn.grn_type === 'stock'){ const blk = await revGrnBlock(grn, photoHtml, false); photoHtml = blk.html; }
     const approvalsHtml = (approvals||[]).length
-      ? `<table style="width:100%;"><tr><th>Step</th><th>By</th><th>When</th></tr>${approvals.map(a=>`<tr><td>${a.step_number}</td><td>${userName(a.approver_user_id)}</td><td>${fmtDate(a.acted_at)}</td></tr>`).join('')}</table>`
+      ? `<table style="width:100%;"><tr><th>Step</th><th>By</th><th>When</th></tr>${approvals.map(a=>`<tr><td>${a.step_number}${a.cycle != null && a.cycle < grn.submission_cycle ? ' <span style="font-size:11px; color:var(--bb-ink-muted);">(earlier round)</span>' : ''}</td><td>${userName(a.approver_user_id)}</td><td>${fmtDate(a.acted_at)}</td></tr>`).join('')}</table>`
       : '<div class="empty">No approval records.</div>';
 
     const recvTotal = (recvLines||[]).reduce((s,l) => s + Number(l.quantity), 0);
@@ -754,6 +767,8 @@
     ]);
     if(e1 || e2 || e3 || e4 || e5){ el.innerHTML = `<div class="card2"><div class="empty">Could not load dashboard: ${(e1||e2||e3||e4||e5).message}</div></div>`; return; }
 
+    const revCard = await revWeekHtml();
+    const revm = await revMap('grn');
     const openFlagCount = (flags||[]).filter(f => f.status === 'open').length;
     const awaitingList = [...(intake||[]), ...(recountPending||[]).map(g => ({ created_at: g.posted_at }))];
     const overdueCount = awaitingList.filter(g => (Date.now() - new Date(g.created_at)) / 3600000 >= 3).length;
@@ -765,13 +780,14 @@
         <div class="stat warn" style="cursor:pointer;" onclick="switchTab('discrepancies')"><div class="n mono">${openFlagCount}</div><div class="l">Open Variance</div></div>
         <div class="stat ${overdueCount ? 'warn' : ''}" style="cursor:pointer;" onclick="switchTab('boy')"><div class="n mono">${awaitingList.length}</div><div class="l">Awaiting Details${overdueCount ? ' — '+overdueCount+' overdue' : ''}</div></div>
       </div>
+      ${revCard}
       <div class="card2">
         <h3>Posted Deliveries</h3>
         ${(posted||[]).length===0 ? '<div class="empty">Nothing posted yet.</div>' : posted.map(g => {
           const flagCount = (flags||[]).filter(f => f.grn_id === g.id).length;
           return `
             <div class="list-item" style="cursor:pointer;" onclick="openLedgerEntryDetail('${g.id}')">
-              <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
+              <div class="top"><span><b>${vendorName(g.vendor_id)}</b>${revChip(revm[g.id])}</span><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
               <div class="meta">${g.receiving_book_ref || 'no bill no'} · received ${fmtDate(g.entry_date)} ${flagCount ? ' · '+flagCount+' variance flag(s)' : ' · clean'}${g.grn_type==='stock' ? (g.shopify_synced ? ' · synced to Shopify' : ' · not yet synced') : ''}</div>
             </div>`;
         }).join('')}
@@ -1667,6 +1683,7 @@
     const { data, error } = await query;
     if(error){ area.innerHTML = `<div class="card2 accent-history"><div class="empty">Could not load: ${error.message}</div></div>`; return; }
 
+    const revm = await revMap('grn');
     const vendorOpts = refData.vendors.map(v => `<option value="${v.id}" ${historyFilters.vendorId===v.id?'selected':''}>${v.name}</option>`).join('');
 
     area.innerHTML = `
@@ -1685,7 +1702,7 @@
           ${(data||[]).length===0 ? '<div class="empty">No entries found for this filter.</div>' : data.map(g => `
             <div class="list-item" style="cursor:pointer;" onclick="openHistoryDetail('${g.id}')">
               <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
-              <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)} · ${friendlyGrnStatus(g)}</div>
+              <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)} · ${friendlyGrnStatus(g)}${revChip(revm[g.id])}</div>
             </div>
           `).join('')}
         </div>
@@ -1726,6 +1743,7 @@
       countedTotals[label] = (countedTotals[label]||0) + Number(l.counted_quantity);
     });
 
+    if(grn.grn_type === 'stock'){ const blk = await revGrnBlock(grn, photoHtml, false); photoHtml = blk.html; }
     showInfoModal(vendorName(grn.vendor_id), `
       <div class="card2">
         <p class="section-note">${grn.receiving_book_ref||'no bill no'} · ${fmtDate(grn.entry_date || grn.created_at)} · logged by ${userName(grn.created_by)} · status: ${friendlyGrnStatus(grn)}</p>
@@ -1749,6 +1767,7 @@
     const container = document.getElementById('pendingList');
     if(e1 || e2 || e3){ container.innerHTML = `<div class="empty">Could not load: ${(e1||e2||e3).message}</div>`; return; }
     const pending = [...(intakeData||[]), ...(recountData||[]), ...(earlyData||[])];
+    const revm = await revMap('grn');
     // Only show this box when something is really waiting (e.g. a delivery sent back); otherwise the form gets the whole screen.
     const card = document.getElementById('pendingCard'), grid = document.getElementById('boyGrid');
     if(card) card.style.display = pending.length ? '' : 'none';
@@ -1764,7 +1783,7 @@
       return `
         <div class="list-item" style="cursor:pointer; ${rejected ? 'border-color:var(--bb-rust); background:#FCF5F2;' : ''}" onclick="openAddDetails('${g.id}')">
           <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${rejected ? 'open' : g.grn_type}">${badgeLabel}</span></div>
-          <div class="meta">${g.receiving_book_ref || 'no bill no'}${isEarly ? ' · not yet approved — counting now is optional' : ''} · ${fmtDate(refTime)} · by ${userName(g.created_by)}${!isEarly && hrsAgo>=3 ? ' · ⚠ '+hrsAgo+'h waiting' : ''}</div>
+          <div class="meta">${g.receiving_book_ref || 'no bill no'}${isEarly ? ' · not yet approved — counting now is optional' : ''} · ${fmtDate(refTime)} · by ${userName(g.created_by)}${!isEarly && hrsAgo>=3 ? ' · ⚠ '+hrsAgo+'h waiting' : ''}${revChip(revm[g.id])}</div>
           ${rejected ? `<div class="meta" style="color:var(--bb-rust);">Reason: ${g.rejection_reason}</div>` : ''}
         </div>`;
     }).join('');
@@ -2549,6 +2568,7 @@
     if(!queue || queue.length === 0){ queueList.innerHTML = '<div class="empty">Nothing pending.</div>'; }
     else {
       const omsMap = await omsTagFetch(queue.map(g => g.id));
+      const revm = await revMap('grn');
       queueList.innerHTML = (await Promise.all(queue.map(async g => {
         let statusLabel;
         if(g.grn_type === 'stock'){
@@ -2562,7 +2582,7 @@
         }
         return `<div class="list-item" style="cursor:pointer;" onclick="openApprovalDetail('${g.id}')">
           <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
-          <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)}${g.grn_type==='stock' && g.total_quantity_reported ? ' · total: '+g.total_quantity_reported : ''} . ${statusLabel}${omsTagHtml(g, omsMap)}</div>
+          <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)}${g.grn_type==='stock' && g.total_quantity_reported ? ' · total: '+g.total_quantity_reported : ''} . ${statusLabel}${omsTagHtml(g, omsMap)}${revChip(revm[g.id])}</div>
         </div>`;
       }))).join('');
     }
@@ -2594,6 +2614,11 @@
         : `<img src="${signed.signedUrl}" style="width:100%; max-height:280px; object-fit:contain; border-radius:8px; border:1px solid var(--bb-line); margin-bottom:12px; background:#000;">`;
     }
 
+    if(grn.grn_type === 'stock' && grn.status === 'submitted'){
+      const blk = await revGrnBlock(grn, photoHtml, rtIsApprover());
+      photoHtml = blk.html; grn._rev = blk.revs[0] || null; grn._revs = blk.revs;
+    }
+
     if(grn.status === 'posted' && grn.recount_status === 'submitted'){
       await renderReconciliationDetail(grn, photoHtml);
       return;
@@ -2602,7 +2627,8 @@
     if(grn.grn_type === 'stock' && grn.status === 'submitted'){
       const { count: breakdownCount } = await sb.from('grn_receiving_lines').select('*', { count:'exact', head:true }).eq('grn_id', grnId);
       if(!breakdownCount){
-        renderBreakdownEntryForm(grn, photoHtml);
+        const preRev = (grn._revs || []).find(r => (r.old_lines || []).length);
+        renderBreakdownEntryForm(grn, photoHtml, preRev ? preRev.old_lines : null, false, grn._rev);
         return;
       }
     }
@@ -2626,17 +2652,19 @@
     }
 
     const { data: lines } = await sb.from('grn_receiving_lines').select('base_item_code, quantity').eq('grn_id', grnId);
-    renderBreakdownEntryForm(grn, photoHtml, lines || [], true);
+    const blk = await revGrnBlock(grn, photoHtml, false);
+    renderBreakdownEntryForm(grn, blk.html, lines || [], true, blk.revs[0] || null);
   }
 
-  function renderBreakdownEntryForm(grn, photoHtml, existingLines, isEdit){
+  function renderBreakdownEntryForm(grn, photoHtml, existingLines, isEdit, rev){
     breakdownRowCount = 0;
     detailBody().innerHTML = `
       <div class="card2">
         <h3>${vendorName(grn.vendor_id)}</h3>
         <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">${grn.receiving_book_ref||'no bill no'} . stock . logged by ${userName(grn.created_by)}<span id="omsTagSlot"></span></div>
+        ${rev && !isEdit ? revBannerHtml(rev) : ''}
         ${photoHtml}
-        <div class="list-item" style="cursor:default;">Boy reported total: <b>${grn.total_quantity_reported}</b> — enter the SKU breakdown from the photo above. It must add up to this number exactly.</div>
+        <div class="list-item" style="cursor:default;">${rev ? 'Revised total' : 'Boy reported total'}: <b>${grn.total_quantity_reported}</b>${rev && rev.old_total != null ? ' (was ' + rev.old_total + ')' : ''} — enter the SKU breakdown from the photo above. It must add up to this number exactly.</div>
         <h4>${isEdit ? 'Edit SKU Breakdown' : 'SKU Breakdown'}</h4>
         <div style="display:flex; justify-content:center; gap:8px; margin-bottom:8px;">
           <div style="width:150px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">SKU</div></div>
@@ -2807,7 +2835,7 @@
         const breakdownSum = breakdownLines.reduce((s,l) => s + Number(l.quantity), 0);
         const matches = breakdownSum === Number(grn.total_quantity_reported);
         totalsCheckHtml = `<div class="modal-total" style="margin-top:10px; ${matches ? '' : 'border-color:var(--bb-rust); background:#FCF5F2;'}">
-          Boy's reported total: <b>${grn.total_quantity_reported}</b> &nbsp;·&nbsp; SKU breakdown total: <b>${breakdownSum}</b>
+          ${grn._rev ? 'Revised total' : "Boy's reported total"}: <b>${grn.total_quantity_reported}</b> &nbsp;·&nbsp; SKU breakdown total: <b>${breakdownSum}</b>
           ${matches ? ' — matches' : ' — MISMATCH, check before posting'}
         </div>`;
       }
@@ -3750,6 +3778,228 @@
       </div>`;
   }
 
+  // ===================== Revise: an approver corrects an entry that is not posted yet =====================
+  const REV_REASONS = { slip_correction:'Correction written on the slip', returned_on_spot:'Some pairs were returned on the spot', other:'Other' };
+  let revCtx = null, revPages = [];
+  const REV_MAX_PAGES = 10;
+
+  async function revLoad(kind, id){
+    const col = kind === 'grn' ? 'grn_id' : 'return_id';
+    const { data } = await sb.from('record_revisions').select('*').eq(col, id).order('rev_no', { ascending:false });
+    return data || [];
+  }
+  // {entry id: {first_old, last_new, n}} for every entry that has been revised (the table stays small)
+  async function revMap(kind){
+    const col = kind === 'grn' ? 'grn_id' : 'return_id';
+    const out = {};
+    try{
+      const { data } = await sb.from('record_revisions').select('grn_id, return_id, rev_no, old_total, new_total').not(col, 'is', null).order('rev_no', { ascending:true });
+      (data || []).forEach(r => {
+        const k = r[col]; if(!k) return;
+        if(!out[k]) out[k] = { first_old: r.old_total, last_new: r.new_total, n: 1 };
+        else { out[k].last_new = r.new_total; out[k].n++; }
+      });
+    }catch(e){ /* the chip is only a hint */ }
+    return out;
+  }
+  function revChip(m){
+    return m ? `<span class="rev-chip">Revised ${m.first_old == null ? '' : m.first_old + ' → '}${m.last_new}</span>` : '';
+  }
+  async function revPhotoUrls(rev){ return (await Promise.all((rev.photo_paths || []).map(p => rtSignedUrl(p)))).filter(Boolean); }
+  function revThumbs(urls, grp){
+    if(urls.length === 1) return `<img class="rev-img" src="${urls[0]}" data-lbgrp="${grp}" alt="Slip photo" style="margin-bottom:8px;">`;
+    return `<div class="pg-view">${urls.map((u, i) => `<div class="pg-vcell"><img src="${u}" loading="lazy" data-lbgrp="${grp}" alt="Photo ${i + 1}"><span>${i + 1}</span></div>`).join('')}</div>`;
+  }
+  // The newest photo(s) first, tagged Revised. The original (and any earlier photos) stay one tap away, never deleted.
+  async function revPhotosHtml(revs, origHtml, key){
+    if(!revs.length) return origHtml;
+    const latest = revs[0];
+    const lu = await revPhotoUrls(latest);
+    let top = '';
+    if(lu.length){
+      top = `<div class="rev-cap"><span class="rev-chip" style="margin-left:0;">Revised</span> latest slip${lu.length > 1 ? ' (' + lu.length + ' photos)' : ''} — tap to zoom</div>
+        <div class="rev-box">${lu.length === 1 ? '<span class="rev-tag">Revised</span>' : ''}${revThumbs(lu, 'rv' + key)}</div>`;
+    }
+    let older = '';
+    for(const r of revs.slice(1)){
+      const u = await revPhotoUrls(r);
+      if(u.length) older += `<div class="rev-cap">Photos added in change ${r.rev_no} (${fmtDate(r.revised_at)}) — later replaced</div>${revThumbs(u, 'rv' + key + '_' + r.rev_no)}`;
+    }
+    older += `<div class="rev-cap">Original slip — kept exactly as it was</div>${origHtml}`;
+    return top + `<details class="rev-old"><summary>See the original slip${revs.length > 1 ? ' and earlier photos' : ''}</summary>${older}</details>`;
+  }
+  function revHistoryHtml(revs){
+    if(!revs || !revs.length) return '';
+    return `<h4>Changes made before posting</h4>` + revs.map(r => {
+      const apps = (r.old_approvals || []).filter(a => !a.action || a.action === 'approved');
+      const lines = r.old_lines || [];
+      const sum = lines.reduce((t, l) => t + Number(l.quantity || 0), 0);
+      return `<div class="list-item rev-hist" style="cursor:default;">
+        <div class="top"><b>Change ${r.rev_no}: ${r.old_total == null ? '?' : r.old_total} → ${r.new_total} pairs</b></div>
+        <div class="meta">by ${rtEsc(userName(r.revised_by))} · ${fmtDate(r.revised_at)}</div>
+        <div class="meta">${rtEsc(REV_REASONS[r.reason_kind] || r.reason_kind)}${r.note ? ': “' + rtEsc(r.note) + '”' : ''}</div>
+        ${apps.length ? `<div class="meta">Approvals before this change (they no longer count): ${apps.map(a => rtEsc(userName(a.by)) + ' on ' + fmtDate(a.at)).join(', ')}</div>` : ''}
+        ${lines.length ? `<details><summary class="rt-sum">Earlier SKU list (${sum} pairs)</summary><table style="width:100%;"><tr><th>Code</th><th>Qty</th></tr>${lines.map(l => `<tr><td>${rtEsc(l.base_item_code)}</td><td>${l.quantity}</td></tr>`).join('')}</table></details>` : ''}
+      </div>`;
+    }).join('');
+  }
+  function revBannerHtml(rev){
+    if(!rev) return '';
+    return `<div class="rev-banner"><b>Revised</b> by ${rtEsc(userName(rev.revised_by))} — the total changed from <b>${rev.old_total == null ? '?' : rev.old_total}</b> to <b>${rev.new_total}</b> (${rtEsc(REV_REASONS[rev.reason_kind] || rev.reason_kind)}). The old SKU list is filled in below — change it so it adds up to <b>${rev.new_total}</b>, then save. Both approvals are needed again.</div>`;
+  }
+  function revBtnHtml(kind, id){
+    return `<button type="button" class="btn btn-secondary btn-block rev-btn" onclick="revOpen('${kind}','${id}')">✎ Revise — new slip photo &amp; total</button>`;
+  }
+  // photos + history + button for a delivery
+  async function revGrnBlock(grn, origHtml, withBtn){
+    const revs = await revLoad('grn', grn.id);
+    const btn = withBtn ? revBtnHtml('grn', grn.id) : '';
+    if(!revs.length) return { revs, html: origHtml + btn };
+    return { revs, html: (await revPhotosHtml(revs, origHtml, grn.id)) + revHistoryHtml(revs) + btn };
+  }
+
+  async function revOpen(kind, id){
+    const tbl = kind === 'grn' ? 'grn' : 'vendor_returns';
+    const { data: r, error } = await sb.from(tbl).select('*').eq('id', id).single();
+    if(error){ alert('Could not open: ' + error.message); return; }
+    if(r.status !== 'submitted' || r.voided_at){ alert('This entry is already posted or closed — it can no longer be revised.'); return; }
+    revCtx = { kind, id, csid: r.client_submission_id, oldTotal: r.total_quantity_reported };
+    revPages = [];
+    showInfoModal('Revise this entry', `
+      <p style="margin:0 0 6px; font-size:15px;"><b>${rtEsc(vendorName(r.vendor_id))}</b>${r.ref_code ? ' · ' + rtEsc(r.ref_code) : (r.receiving_book_ref ? ' · ' + rtEsc(r.receiving_book_ref) : '')}</p>
+      <p class="section-note" style="margin-top:0;">Use this when the slip was changed after the boy sent it. The old photo stays on record. The SKU list will have to be typed again, and both approvals are needed again.</p>
+      <div class="list-item" style="cursor:default;">Total now: <b>${r.total_quantity_reported}</b> pairs</div>
+      <label>Corrected total (pairs)</label>
+      <input type="number" inputmode="numeric" id="revTotal" min="1" placeholder="e.g. 114">
+      <label>Reason (must)</label>
+      <select id="revReason" onchange="revReasonChanged()">
+        <option value="">Choose…</option>
+        <option value="slip_correction">${REV_REASONS.slip_correction}</option>
+        <option value="returned_on_spot">${REV_REASONS.returned_on_spot}</option>
+        <option value="other">Other (write a short note)</option>
+      </select>
+      <label id="revNoteLbl">Note (optional)</label>
+      <input type="text" id="revNote" maxlength="300" placeholder="a few words">
+      <label>Photo of the corrected slip (must)</label>
+      <div class="pg-btns">
+        <label class="btn btn-primary pg-add">📷 Take a photo<input type="file" accept="image/*" capture="environment" id="revCam" onchange="revAddPages(this, true)"></label>
+        <label class="btn btn-secondary pg-add">🖼 Pick from gallery<input type="file" accept="image/*" multiple id="revGal" onchange="revAddPages(this, false)"></label>
+      </div>
+      <div class="pg-count" id="revPagesCount">No photo added yet.</div>
+      <div class="pg-grid" id="revPages"></div>
+      <button type="button" class="btn btn-primary btn-block" id="revSaveBtn" onclick="revSubmit()">Save the change</button>
+      <button type="button" class="btn btn-secondary btn-block" style="margin-top:8px;" onclick="revCancel()">Cancel</button>`);
+  }
+  function revCancel(){ revPages.forEach(p => URL.revokeObjectURL(p.url)); revPages = []; revCtx = null; closeInfoModal(); }
+  function revReasonChanged(){
+    const k = document.getElementById('revReason').value, l = document.getElementById('revNoteLbl');
+    if(l) l.textContent = k === 'other' ? 'Short note (must)' : 'Note (optional)';
+  }
+  function revRenderPages(){
+    const g = document.getElementById('revPages'), c = document.getElementById('revPagesCount'); if(!g) return;
+    c.textContent = revPages.length ? revPages.length + (revPages.length === 1 ? ' photo added.' : ' photos added.') + ' Tap ✂ to crop, ✕ to remove.' : 'No photo added yet.';
+    g.innerHTML = revPages.map((p, i) => `
+      <div class="pg-cell"><div class="pg-img"><img src="${p.url}" alt="Photo ${i + 1}"><span class="pg-n">${i + 1}</span></div>
+        <div class="pg-act"><button type="button" onclick="revCropPage(${i})">✂ Crop</button><button type="button" onclick="revRemovePage(${i})">✕ Remove</button></div></div>`).join('');
+  }
+  async function revAddPages(input, camera){
+    const files = Array.from(input.files || []); input.value = '';
+    if(!files.length) return;
+    const c = document.getElementById('revPagesCount'); if(c) c.textContent = 'Adding photos…';
+    for(const f of files){
+      if(revPages.length >= REV_MAX_PAGES){ alert('You can add up to ' + REV_MAX_PAGES + ' photos.'); break; }
+      try{
+        const blob = await bbPreparePhoto(f, camera && files.length === 1);
+        if(blob) revPages.push({ blob, url: URL.createObjectURL(blob) });
+      }catch(err){ alert('Could not read one photo — please take it again.'); }
+    }
+    revRenderPages();
+  }
+  async function revCropPage(i){
+    const p = revPages[i]; if(!p) return;
+    const r = await bbCrop(p.blob);
+    if(r === undefined){ alert('Could not open this photo to crop it.'); return; }
+    if(r){ URL.revokeObjectURL(p.url); revPages[i] = { blob: r, url: URL.createObjectURL(r) }; revRenderPages(); }
+  }
+  function revRemovePage(i){
+    if(!revPages[i] || !confirm('Remove photo ' + (i + 1) + '?')) return;
+    URL.revokeObjectURL(revPages[i].url); revPages.splice(i, 1); revRenderPages();
+  }
+  function revSubmit(){
+    if(!revCtx) return;
+    const total = Number(document.getElementById('revTotal').value);
+    const kind = document.getElementById('revReason').value;
+    const note = document.getElementById('revNote').value.trim();
+    if(!total || total <= 0 || total !== Math.floor(total)){ alert('Write the corrected total number of pairs'); return; }
+    if(!kind){ alert('Choose the reason for the change'); return; }
+    if(kind === 'other' && !note){ alert('Write a short note for the reason'); return; }
+    if(!revPages.length){ alert('Add a photo of the corrected slip'); return; }
+    const body = `
+      <div class="modal-total">Total: ${revCtx.oldTotal == null ? '?' : revCtx.oldTotal} → ${total} pairs</div>
+      <p style="margin:6px 0;"><b>${rtEsc(kind === 'other' ? 'Other' : REV_REASONS[kind])}</b>${note ? ': “' + rtEsc(note) + '”' : ''}</p>
+      <p style="margin:6px 0;">${revPages.length} new ${revPages.length === 1 ? 'photo' : 'photos'}</p>
+      <p class="section-note">The old photo is kept. The SKU list is cleared and must be typed again. Approvals given so far start again from zero.</p>`;
+    showConfirmModal('Check before saving', body, () => revDoSubmit(total, kind, note), 'Yes, save the change');
+  }
+  async function revDoSubmit(total, kind, note){
+    if(writeInFlight || !revCtx) return;
+    writeInFlight = true;
+    const ctx = revCtx;
+    const btn = document.getElementById('revSaveBtn');
+    if(btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
+    try{
+      const tag = Date.now().toString(36), paths = [];
+      for(let i = 0; i < revPages.length; i++){
+        if(btn) btn.textContent = 'Sending photo ' + (i + 1) + ' of ' + revPages.length + '…';
+        const pth = ctx.csid + '/revised-' + tag + '-' + (i + 1) + '.jpg';
+        const up = await sb.storage.from('receiving-slips').upload(pth, revPages[i].blob, { contentType:'image/jpeg' });
+        if(up.error){ alert('Could not upload photo ' + (i + 1) + ': ' + up.error.message + '. Nothing was changed — please try again.'); return; }
+        paths.push(pth);
+      }
+      const common = { p_new_total: total, p_photo_paths: paths, p_reason_kind: kind, p_note: note || null };
+      const { error } = ctx.kind === 'grn'
+        ? await sb.rpc('revise_grn', { p_grn_id: ctx.id, ...common })
+        : await sb.rpc('revise_vendor_return', { p_return_id: ctx.id, ...common });
+      if(error){ alert('Could not save the change: ' + error.message); return; }
+      revPages.forEach(p => URL.revokeObjectURL(p.url)); revPages = []; revCtx = null;
+      closeInfoModal();
+      if(ctx.kind === 'grn'){ await renderApprover(); await openApprovalDetail(ctx.id); }
+      else { rtEditId = null; rtFillApproverCard(); await renderReturnDetail(ctx.id, 'detail'); }
+    }catch(err){
+      alert('Something went wrong: ' + err.message + '. Nothing was changed — please try again.');
+    }finally{
+      writeInFlight = false;
+      const b2 = document.getElementById('revSaveBtn'); if(b2){ b2.disabled = false; b2.textContent = 'Save the change'; }
+    }
+  }
+
+  // owner dashboard: what was revised in the last 7 days
+  async function revWeekHtml(){
+    try{
+      const since = new Date(Date.now() - 7 * 86400000).toISOString();
+      const { data, error } = await sb.from('record_revisions').select('*').gte('revised_at', since).order('revised_at', { ascending:false });
+      if(error) throw error;
+      const rows = data || [];
+      const gids = Array.from(new Set(rows.map(r => r.grn_id).filter(Boolean))), rids = Array.from(new Set(rows.map(r => r.return_id).filter(Boolean)));
+      const gm = {}, rm = {};
+      if(gids.length){ const { data: g } = await sb.from('grn').select('id, vendor_id, receiving_book_ref').in('id', gids); (g || []).forEach(x => { gm[x.id] = x; }); }
+      if(rids.length){ const { data: v } = await sb.from('vendor_returns').select('id, vendor_id, ref_code').in('id', rids); (v || []).forEach(x => { rm[x.id] = x; }); }
+      const shown = rows.slice(0, 10);
+      return `<div class="card2 accent-rev" id="revWeekCard">
+        <h3>Revised entries — last 7 days</h3>
+        ${rows.length ? `<p class="section-note">${rows.length} ${rows.length === 1 ? 'change' : 'changes'} made to entries before they were posted. Tap one to see the slips and the reason.</p>
+          ${shown.map(r => {
+            const id = r.grn_id || r.return_id, e = r.grn_id ? gm[id] : rm[id];
+            return `<div class="list-item" style="cursor:pointer;" onclick="openLedgerEntryDetail('${id}')">
+              <div class="top"><b>${rtEsc(e ? vendorName(e.vendor_id) : '')}</b><span class="mono">${r.old_total == null ? '?' : r.old_total} → ${r.new_total}</span></div>
+              <div class="meta">${rtEsc(e ? (e.ref_code || e.receiving_book_ref || 'no bill no') : '')} · ${rtEsc(REV_REASONS[r.reason_kind] || r.reason_kind)} · by ${rtEsc(userName(r.revised_by))} · ${fmtDate(r.revised_at)}</div>
+            </div>`;
+          }).join('')}
+          ${rows.length > 10 ? `<div class="meta">and ${rows.length - 10} more</div>` : ''}` : '<div class="empty">Nothing was revised in the last 7 days.</div>'}
+      </div>`;
+    }catch(e){ return ''; }
+  }
+
   // ----- Replacement Defective: many register-page photos -----
   const RT_MAX_PAGES = 25;
   function rtPagesHtml(){
@@ -3878,10 +4128,11 @@
     const { data, error } = await q;
     if(error){ el.innerHTML = `<div class="empty">Could not load: ${rtEsc(error.message)}</div>`; return; }
     if(!data || !data.length){ el.innerHTML = '<div class="empty">Nothing logged yet.</div>'; return; }
+    const revm = await revMap('return');
     el.innerHTML = data.map(r => `
       <div class="list-item" style="cursor:pointer;" onclick="renderReturnDetail('${r.id}','info')">
         <div class="top"><b>${rtEsc(vendorName(r.vendor_id))}</b>${rtBadge(r.return_type)}</div>
-        <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${fmtDate(r.created_at)} · ${rtStatusWords(r)}</div>
+        <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${fmtDate(r.created_at)} · ${rtStatusWords(r)}${revChip(revm[r.id])}</div>
         ${r.status === 'rejected' && r.rejection_reason ? `<div class="meta" style="color:var(--bb-rust);">Rejected: "${rtEsc(r.rejection_reason)}"</div>` : ''}
       </div>`).join('');
   }
@@ -3901,11 +4152,12 @@
           sb.from('vendor_return_approvals').select('return_id').in('return_id', ids),
         ]);
         const hasLines = new Set((ln || []).map(l => l.return_id)); const apCount = {};
+        const revm = await revMap('return');
         (ap || []).forEach(a => { apCount[a.return_id] = (apCount[a.return_id] || 0) + 1; });
         pendEl.innerHTML = pend.map(r => `
           <div class="list-item" style="cursor:pointer;" onclick="openReturnDetail('${r.id}')">
             <div class="top"><b>${rtEsc(vendorName(r.vendor_id))}</b>${rtBadge(r.return_type)}</div>
-            <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${fmtDate(r.created_at)} · ${hasLines.has(r.id) ? 'approvals so far: ' + (apCount[r.id] || 0) : 'needs SKU breakdown'}</div>
+            <div class="meta">${r.ref_code} · ${r.total_quantity_reported ? r.total_quantity_reported + ' pairs · ' : ''}${fmtDate(r.created_at)} · ${hasLines.has(r.id) ? 'approvals so far: ' + (apCount[r.id] || 0) : 'needs SKU breakdown'}${revChip(revm[r.id])}</div>
           </div>`).join('');
       }
       const roots = await rtLoadOpenRoots();
@@ -3935,12 +4187,13 @@
     else { showInfoModal('Loading…', '<div class="loading">Loading…</div>'); }
     const fail = msg => { if(isDetail) detailBody().innerHTML = `<div class="card2"><div class="empty">${rtEsc(msg)}</div></div>`; else showInfoModal('Error', `<div class="empty">${rtEsc(msg)}</div>`); };
     try{
-      const [{ data: ret, error }, { data: lines }, { data: apprs }, { data: kids }, { data: pages }] = await Promise.all([
+      const [{ data: ret, error }, { data: lines }, { data: apprs }, { data: kids }, { data: pages }, revs] = await Promise.all([
         sb.from('vendor_returns').select('*').eq('id', id).single(),
         sb.from('vendor_return_lines').select('*').eq('return_id', id).order('entered_at', { ascending:true }),
         sb.from('vendor_return_approvals').select('*').eq('return_id', id).order('step_number', { ascending:true }),
         sb.from('vendor_returns').select('*').eq('parent_return_id', id).order('created_at', { ascending:true }),
         sb.from('vendor_return_photos').select('*').eq('return_id', id).order('sort_order', { ascending:true }),
+        revLoad('return', id),
       ]);
       if(error){ fail(error.message); return; }
       const fromRef = {};
@@ -3972,6 +4225,12 @@
           <div class="pg-view">${urls.map((u, i) => u ? `<div class="pg-vcell"><img src="${u}" loading="lazy" data-lbgrp="pg${id}" alt="Page ${i + 1}"><span>${i + 1}</span></div>` : '').join('')}</div>` + img(pileUrl, 'Photo of the stock');
       }
 
+      if(revs.length) photoHtml = await revPhotosHtml(revs, photoHtml, id);
+      const canRevise = isDetail && !ret.voided_at && ret.status === 'submitted' && ret.return_type !== 'adjustment' && rtIsApprover();
+      const revHtml = revHistoryHtml(revs) + (canRevise ? revBtnHtml('return', id) : '');
+      const revPre = (!(lines || []).length && revs.length) ? ((revs.find(r => (r.old_lines || []).length) || {}).old_lines || []) : [];
+      ret._revPre = revPre;
+      const revBanner = (revs.length && ret.status === 'submitted' && !(lines || []).length && ret.return_type !== 'adjustment') ? revBannerHtml(revs[0]) : '';
       const remarkLabel = ret.return_type === 'fresh_fault' ? 'What is wrong' : ret.return_type === 'adjustment' ? 'What was agreed' : 'Note';
       const lineRows = (lines || []).map(l => {
         const code = l.base_item_code === 'UNSORTED' ? "Can't identify (UNSORTED)" : rtEsc(l.base_item_code);
@@ -4048,10 +4307,12 @@
         <div class="card2">
           <div class="top" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">${rtBadge(ret.return_type, true)}<span class="badge ${ret.voided_at ? 'rejected' : ret.status === 'posted' ? 'approved' : ret.status === 'rejected' ? 'rejected' : 'pending'}">${rtStatusWords(ret)}</span></div>
           <h3 style="margin-top:10px;">${rtEsc(vendorName(ret.vendor_id))} · ${ret.ref_code}</h3>
-          <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">logged by ${rtEsc(userName(ret.created_by))} · ${fmtDate(ret.created_at)}${ret.total_quantity_reported ? ' · total on slip: <b>' + ret.total_quantity_reported + '</b> pairs' : ''}</div>
+          <div style="font-size:11.5px; color:var(--bb-ink-muted); margin-bottom:10px;">logged by ${rtEsc(userName(ret.created_by))} · ${fmtDate(ret.created_at)}${ret.total_quantity_reported ? (revs.length ? ' · total now: <b>' + ret.total_quantity_reported + '</b> pairs (was ' + (revs[revs.length - 1].old_total == null ? '?' : revs[revs.length - 1].old_total) + ')' : ' · total on slip: <b>' + ret.total_quantity_reported + '</b> pairs') : ''}</div>
           ${ret.remarks ? `<div class="list-item" style="cursor:default;"><span style="font-size:11px; color:var(--bb-ink-muted);">${remarkLabel}</span><br>${rtEsc(ret.remarks)}</div>` : ''}
           ${parentHtml}
+          ${revBanner}
           ${photoHtml}
+          ${revHtml}
           ${bannerWarn}
           ${linesHtml}
           ${apprHtml}
@@ -4064,10 +4325,11 @@
         detailBody().innerHTML = html;
         if(ret.status === 'submitted' && ret.return_type !== 'adjustment' && rtIsApprover() && (!(lines || []).length || rtEditId === id)){
           breakdownRowCount = 0;
-          const pre = (rtEditId === id) ? (lines || []).filter(l => l.base_item_code !== 'UNSORTED') : [];
-          if(pre.length) pre.forEach(l => addBreakdownRow(l.base_item_code, l.quantity, l.applies_to_return_id)); else for(let i = 0; i < 4; i++) addBreakdownRow();
+          const src = (rtEditId === id) ? (lines || []) : revPre;   // after a revision the old list is filled in again, ready to change
+          const pre = src.filter(l => l.base_item_code !== 'UNSORTED');
+          if(pre.length) pre.forEach(l => addBreakdownRow(l.base_item_code, l.quantity, l.applies_to_return_id || l.for_return_id)); else for(let i = 0; i < 4; i++) addBreakdownRow();
           const un = document.getElementById('rtUnsortedQty');
-          if(un && rtEditId === id){ const u = (lines || []).find(l => l.base_item_code === 'UNSORTED'); if(u) un.value = u.quantity; }
+          if(un && src.length){ const u = src.find(l => l.base_item_code === 'UNSORTED'); if(u) un.value = u.quantity; }
           updateBreakdownTotal();
         }
       } else {
@@ -4089,7 +4351,7 @@
         <h4>${isEdit ? 'Edit SKU Breakdown' : 'SKU Breakdown'}</h4>
         <p class="section-note">${words}</p>
         ${ret.return_type === 'repair_back' ? rtTargetHint() : ''}
-        ${isCD ? rtExcelBoxHtml() + `<details id="rtManual" ${isEdit ? 'open' : ''} style="margin-top:10px;"><summary class="rt-sum">Or type the list by hand</summary>` : ''}
+        ${isCD ? rtExcelBoxHtml() + `<details id="rtManual" ${(isEdit || (ret._revPre || []).length) ? 'open' : ''} style="margin-top:10px;"><summary class="rt-sum">Or type the list by hand</summary>` : ''}
         <div style="display:flex; justify-content:center; gap:8px; margin-bottom:8px;">
           <div style="width:150px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">SKU</div></div>
           <div style="width:70px; flex-shrink:0;"><div class="dyn-field-label" style="text-align:center;">Qty</div></div>
