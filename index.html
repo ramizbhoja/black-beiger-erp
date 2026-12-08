@@ -3754,6 +3754,7 @@
       </div>`;
   }
 
+  function rtDaysAgo(n){ return new Date(Date.now() - new Date().getTimezoneOffset() * 60000 - n * 86400000).toISOString().slice(0, 10); }
   function rtToday(){ return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
 
   function rtPick(type){
@@ -3769,7 +3770,7 @@
         <label>Vendor</label>
         <select id="rtVendor" onchange="rtVendorChanged()"><option value="">Select vendor</option>${vendorOpts}</select>
         <div style="display:flex; gap:8px;">
-          <div style="flex:1;"><label>Date</label><input type="date" id="rtEntryDate" value="${rtToday()}" max="${rtToday()}"></div>
+          <div style="flex:1;"><label>Date</label><input type="date" id="rtEntryDate" value="${rtToday()}" min="2020-01-01" max="${rtToday()}"></div>
           <div style="flex:1;"><label>Slip No.</label><input type="text" inputmode="numeric" id="rtSlipNo" maxlength="40" placeholder="e.g. 441"></div>
         </div>
         <label>Total</label>
@@ -4075,7 +4076,8 @@
     else if(!rtSlipBlob){ alert('Take a photo of the slip first'); return; }
     const entryDate = document.getElementById('rtEntryDate').value || rtToday();
     const slipNo = document.getElementById('rtSlipNo').value.trim();
-    if(entryDate > rtToday()){ alert('The date cannot be in the future'); return; }
+    if(entryDate > rtToday()){ alert('The date cannot be in the future — please check the date'); return; }
+    if(entryDate < '2020-01-01'){ alert('That date looks wrong — please check the year in the Date box'); return; }
     const body = `
       <div style="margin-bottom:10px;">${rtBadge(rtChoice, true)}</div>
       <p style="margin:0 0 6px; font-size:15px;"><b>${rtEsc(vendorName(vendorId))}</b></p>
