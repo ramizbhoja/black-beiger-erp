@@ -578,12 +578,12 @@
   // query), not the real security boundary. The real boundary is the
   // RLS policies (migration 12), which block this data even if
   // someone bypasses the UI entirely via the browser console.
-  const READY_TABS = ['boy','approver','owner','discrepancies','ledger','admin','exports','team'];
+  const READY_TABS = ['boy','approver','owner','discrepancies','ledger','admin','exports','team','products'];
   const ROLE_TABS = {
     warehouse_boy: ['boy'],
     approver: ['approver'],
-    owner: ['boy','approver','owner','discrepancies','ledger','team','exports','admin'],
-    admin: ['boy','approver','owner','discrepancies','ledger','team','exports','admin'],
+    owner: ['boy','approver','owner','discrepancies','ledger','team','exports','products','admin'],
+    admin: ['boy','approver','owner','discrepancies','ledger','team','exports','products','admin'],
   };
   function allowedTabs(){ return (me && ROLE_TABS[me.role]) || []; }
 
@@ -619,7 +619,7 @@
   // ---------- NAV ----------
   const NAV_GROUPS = [
     { label:'Receiving', items:[ {id:'boy', label:'Warehouse Boy'}, {id:'approver', label:'Approver'} ]},
-    { label:'Reporting', items:[ {id:'owner', label:'Owner Dashboard'}, {id:'discrepancies', label:'Discrepancies'}, {id:'ledger', label:'Ledger'}, {id:'team', label:'Team Activity'}, {id:'exports', label:'Exports'} ]},
+    { label:'Reporting', items:[ {id:'owner', label:'Owner Dashboard'}, {id:'discrepancies', label:'Discrepancies'}, {id:'ledger', label:'Ledger'}, {id:'team', label:'Team Activity'}, {id:'exports', label:'Exports'}, {id:'products', label:'Product Sales & Stock'} ]},
     { label:'Setup', items:[ {id:'admin', label:'Admin'} ]},
   ];
 
@@ -661,6 +661,8 @@
 
   async function switchTab(id){
     closeSidebar();
+    // Product Sales & Stock is its own page (product-report.html) that reuses this sign-in.
+    if(id === 'products' && allowedTabs().includes('products')){ window.location.href = 'product-report.html'; return; }
     if(!allowedTabs().includes(id)){
       activeTab = id;
       document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
