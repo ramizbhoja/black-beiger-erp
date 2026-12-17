@@ -2526,7 +2526,14 @@
       </div>
     ` : '';
 
+    const reportCardHtml = (me && me.role === 'approver') ? `
+      <div class="card2">
+        <h3>Product Sales &amp; Stock</h3>
+        <p class="section-note">Sold units by date range and what is in stock now, size wise or SKU wise.</p>
+        <a class="btn btn-secondary btn-sm" href="product-report.html" style="text-decoration:none; display:inline-block;">Open report</a>
+      </div>` : '';
     el.innerHTML = `
+      ${reportCardHtml}
       ${correctionsHtml}
       <div class="card2 accent-stockout">
         <h3>Vendor Returns &amp; Repairs</h3>
