@@ -277,7 +277,10 @@
 <div class="app-shell" id="appShell" style="display:none;">
   <div class="focused-header" id="focusedHeader">
     <div class="mobile-topbar-brand">Black Beiger <span>ERP</span></div>
-    <button class="focused-signout" onclick="doSignOut()">Sign Out</button>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <a class="focused-signout" id="focusedReportLink" href="product-report.html" style="display:none; text-decoration:none;">Product Sales &amp; Stock</a>
+      <button class="focused-signout" onclick="doSignOut()">Sign Out</button>
+    </div>
   </div>
   <div class="mobile-topbar" id="mobileTopbar">
     <button class="hamburger-btn" onclick="toggleSidebar()">☰</button>
@@ -581,7 +584,7 @@
   const READY_TABS = ['boy','approver','owner','discrepancies','ledger','admin','exports','team','products'];
   const ROLE_TABS = {
     warehouse_boy: ['boy'],
-    approver: ['approver'],
+    approver: ['approver','products'],
     owner: ['boy','approver','owner','discrepancies','ledger','team','exports','products','admin'],
     admin: ['boy','approver','owner','discrepancies','ledger','team','exports','products','admin'],
   };
@@ -600,6 +603,7 @@
     document.getElementById('footRole').textContent = me.role.replace('_',' ');
     const isFocusedRole = me.role === 'warehouse_boy' || me.role === 'approver';
     document.getElementById('appShell').classList.toggle('focused', isFocusedRole);
+    document.getElementById('focusedReportLink').style.display = (me.role === 'approver') ? 'inline-block' : 'none';
     applyMobileLayoutClass();
 
     await loadReferenceData();
