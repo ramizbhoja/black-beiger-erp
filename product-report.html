@@ -73,6 +73,12 @@ a.btn.link{display:inline-flex;align-items:center;text-decoration:none;color:var
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .btn:disabled{opacity:.55;cursor:default}
+.seg-wrap{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{height:36px;padding:0 18px;border:0;background:transparent;cursor:pointer;font-weight:600;color:var(--muted)}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.seg-hint{font-size:12.5px;color:var(--muted)}
 .span2{grid-column:span 2}
 @media (max-width:520px){.span2{grid-column:span 1}}
 </style>
@@ -86,6 +92,15 @@ a.btn.link{display:inline-flex;align-items:center;text-decoration:none;color:var
     <div class="err" id="loginErr" role="alert" hidden></div>
   </section>
   <p class="busy" id="busyNote" role="status" hidden></p>
+
+  <div class="seg-wrap">
+    <div class="seg" role="group" aria-label="Report view">
+      <button type="button" id="segVariant" data-view="variant" aria-pressed="true">Size wise</button>
+      <button type="button" id="segSku" data-view="sku" aria-pressed="false">SKU wise</button>
+    </div>
+    <span class="seg-hint" id="segHint">One row per size, e.g. LS1094-38, LS1094-39</span>
+    <select id="view" hidden><option value="variant">Size wise</option><option value="sku">SKU wise</option></select>
+  </div>
 
   <section class="bar" aria-label="Report controls">
     <div class="field">
@@ -103,13 +118,6 @@ a.btn.link{display:inline-flex;align-items:center;text-decoration:none;color:var
     </div>
     <div class="field"><label for="from">From</label><input id="from" type="date"></div>
     <div class="field"><label for="to">To</label><input id="to" type="date"></div>
-    <div class="field">
-      <label for="view">Show</label>
-      <select id="view">
-        <option value="variant">Each variant (every size)</option>
-        <option value="sku">Only SKU (sizes combined)</option>
-      </select>
-    </div>
     <div class="field">
       <label for="stockFilter">Stock level</label>
       <select id="stockFilter">
@@ -135,7 +143,7 @@ a.btn.link{display:inline-flex;align-items:center;text-decoration:none;color:var
 .tile small{color:var(--muted)}
 </style>
   <section class="tiles" aria-label="Totals for the current view">
-    <div class="tile"><span>SKUs shown</span><strong id="tSkus">0</strong></div>
+    <div class="tile"><span>Sizes shown</span><strong id="tSkus">0</strong></div>
     <div class="tile"><span>Gross sold units</span><strong id="tGross">0</strong></div>
     <div class="tile"><span>Net sold units</span><strong id="tNet">0</strong><small id="tRet"></small></div>
     <div class="tile"><span>Available stock</span><strong id="tStock">0</strong></div>
@@ -408,7 +416,15 @@ $("preset").addEventListener("change",()=>{ applyPreset(); run(); });
 $("apply").addEventListener("click",run);
 $("refreshStock").addEventListener("click",()=>refreshStock(false));
 ["qName","qSku","qGross","qNet","qStock"].forEach(id=>$(id).addEventListener("input",()=>{ state.page=0; render(); }));
-$("view").addEventListener("change",()=>{ state.page=0; render(); });
+function setView(v){
+  $("view").value = v;
+  document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.view===v)));
+  $("segHint").textContent = v==="sku" ? "One row per style, all sizes added up, e.g. LS1094" : "One row per size, e.g. LS1094-38, LS1094-39";
+  const lab = document.querySelector("#tSkus").previousElementSibling; if(lab) lab.textContent = v==="sku" ? "SKUs shown" : "Sizes shown";
+  state.page=0; render();
+}
+document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
+$("view").addEventListener("change",()=>setView($("view").value));
 $("stockFilter").addEventListener("change",()=>{ state.page=0; render(); });
 $("prev").addEventListener("click",()=>{ state.page--; render(); });
 $("next").addEventListener("click",()=>{ state.page++; render(); });
