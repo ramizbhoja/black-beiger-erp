@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product sales and stock</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a quiet operations screen. Controls on one band, totals strip, then one dense table. */
+:root{
+  --bg:#f6f5f2; --surface:#ffffff; --ink:#1c2321; --muted:#5d6764; --line:#dcd9d1;
+  --accent:#0f5c4d; --accent-ink:#ffffff; --good:#1d7a4f; --warn:#9a6200; --bad:#b3261e;
+  --warn-bg:#fbefd5; --bad-bg:#f9e0dd; --good-bg:#e0f1e8; --sample-bg:#fff4cf;
+  --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141917; --surface:#1c2220; --ink:#e8ece9; --muted:#9aa5a1; --line:#2f3835;
+  --accent:#4fb89f; --accent-ink:#0b1512; --good:#6fd1a0; --warn:#f0b654; --bad:#f08b83;
+  --warn-bg:#3a2e12; --bad-bg:#3d1f1c; --good-bg:#17342a; --sample-bg:#3a3213; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#141917; --surface:#1c2220; --ink:#e8ece9; --muted:#9aa5a1; --line:#2f3835;
+  --accent:#4fb89f; --accent-ink:#0b1512; --good:#6fd1a0; --warn:#f0b654; --bad:#f08b83;
+  --warn-bg:#3a2e12; --bad-bg:#3d1f1c; --good-bg:#17342a; --sample-bg:#3a3213; color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--font);-webkit-text-size-adjust:100%}
+h1{font-size:22px;line-height:1.2;margin:0;font-weight:600;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:16px}
+.head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;justify-content:space-between}
+.head p{margin:4px 0 0;color:var(--muted)}
+.source{display:inline-flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:12.5px;color:var(--muted)}
+.source.sample{background:var(--sample-bg);color:var(--ink);border-color:transparent}
+.source b{font-weight:600;color:var(--ink)}
+</style>
+<style>
+.who{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.who .email{color:var(--muted);font-size:12.5px}
+a.btn.link{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.login{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;max-width:380px}
+.login h2{margin:0 0 12px;font-size:17px}
+.login form{display:flex;flex-direction:column;gap:12px}
+.busy{margin:0;padding:10px 12px;border-radius:8px;background:var(--sample-bg);color:var(--ink)}
+.wrap.signedout .bar,.wrap.signedout .tiles,.wrap.signedout .tablebox,.wrap.signedout .note,.wrap.signedout #busyNote{display:none}
+</style>
+<div class="wrap signedout">
+  <header class="head">
+    <div>
+      <h1>Product sales and stock</h1>
+      <p id="rangeLabel">Loading…</p>
+    </div>
+    <div class="who"><span class="source" id="sourceChip"><b>Live</b><span>Loading…</span></span><span class="email" id="who"></span><a class="btn link" href="/">Back to ERP</a><button class="btn" id="signOut" type="button" hidden>Sign out</button></div>
+  </header>
+
+<style>
+.bar{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label{font-size:12px;color:var(--muted);font-weight:500}
+.field input,.field select{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);width:100%;min-width:0}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{height:36px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn:disabled{opacity:.55;cursor:default}
+.span2{grid-column:span 2}
+@media (max-width:520px){.span2{grid-column:span 1}}
+</style>
+  <section class="login" id="loginBox" hidden>
+    <h2>Sign in with your ERP account</h2>
+    <form id="loginForm">
+      <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
+      <button class="btn primary" type="submit">Sign in</button>
+    </form>
+    <div class="err" id="loginErr" role="alert" hidden></div>
+  </section>
+  <p class="busy" id="busyNote" role="status" hidden></p>
+
+  <section class="bar" aria-label="Report controls">
+    <div class="field">
+      <label for="preset">Date range</label>
+      <select id="preset">
+        <option value="today">Today</option>
+        <option value="yesterday">Yesterday</option>
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="90">Last 90 days</option>
+        <option value="thismonth">This month</option>
+        <option value="lastmonth">Last month</option>
+        <option value="custom">Custom</option>
+      </select>
+    </div>
+    <div class="field"><label for="from">From</label><input id="from" type="date"></div>
+    <div class="field"><label for="to">To</label><input id="to" type="date"></div>
+    <div class="field">
+      <label for="view">Show</label>
+      <select id="view">
+        <option value="variant">Each variant (every size)</option>
+        <option value="sku">Only SKU (sizes combined)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="stockFilter">Stock level</label>
+      <select id="stockFilter">
+        <option value="all">All</option>
+        <option value="out">Out of stock (0 or less)</option>
+        <option value="low">Low (1 to 10)</option>
+        <option value="in">In stock (11 or more)</option>
+        <option value="sold-out">Sold but out of stock</option>
+      </select>
+    </div>
+    <div class="btns">
+      <button class="btn primary" id="apply" type="button">Run report</button>
+      <button class="btn" id="export" type="button">Export CSV</button>
+      <button class="btn" id="refreshStock" type="button">Refresh stock</button>
+    </div>
+  </section>
+
+<style>
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.tile span{display:block;font-size:12px;color:var(--muted)}
+.tile strong{display:block;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px}
+.tile small{color:var(--muted)}
+</style>
+  <section class="tiles" aria-label="Totals for the current view">
+    <div class="tile"><span>SKUs shown</span><strong id="tSkus">0</strong></div>
+    <div class="tile"><span>Gross sold units</span><strong id="tGross">0</strong></div>
+    <div class="tile"><span>Net sold units</span><strong id="tNet">0</strong><small id="tRet"></small></div>
+    <div class="tile"><span>Available stock</span><strong id="tStock">0</strong></div>
+    <div class="tile"><span>Sold but out of stock</span><strong id="tOos">0</strong><small>SKUs to restock</small></div>
+  </section>
+
+<style>
+.tablebox{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.scroll{overflow:auto;max-height:70vh}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{position:sticky;top:0;background:var(--surface);z-index:1;font-size:12px;font-weight:600;color:var(--muted)}
+th button{all:unset;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+th button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.filters th{top:var(--hh,38px);padding:6px 8px;background:var(--surface);border-bottom:2px solid var(--line)}
+tr.filters input{width:100%;min-width:90px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-weight:400;color:var(--ink)}
+tr.filters input.numf{text-align:right}
+th.num button{flex-direction:row-reverse}
+td.name{white-space:normal;min-width:200px}
+td.sku{font-family:var(--mono);font-size:13px}
+tbody tr:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+tfoot td{font-weight:600;position:sticky;bottom:0;background:var(--surface);border-top:2px solid var(--line);border-bottom:0}
+.pill{display:inline-block;min-width:34px;padding:1px 8px;border-radius:999px;font-weight:500;text-align:right}
+.pill.out{background:var(--bad-bg);color:var(--bad)}
+.pill.low{background:var(--warn-bg);color:var(--warn)}
+.pill.in{background:var(--good-bg);color:var(--good)}
+.empty{padding:40px 16px;text-align:center;color:var(--muted)}
+.pager{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;border-top:1px solid var(--line);color:var(--muted);flex-wrap:wrap}
+.pager .btn{height:30px;padding:0 10px}
+.note{color:var(--muted);font-size:12.5px;max-width:78ch}
+.err{background:var(--bad-bg);color:var(--bad);padding:10px 12px;border-radius:8px}
+</style>
+  <div class="err" id="err" role="alert" hidden></div>
+  <section class="tablebox" aria-label="Report table">
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr id="headRow"></tr>
+          <tr class="filters" id="filterRow">
+            <th><input id="qName" type="search" placeholder="Filter product" aria-label="Filter by product name" autocomplete="off"></th>
+            <th><input id="qSku" type="search" placeholder="Filter SKU" aria-label="Filter by SKU" autocomplete="off"></th>
+            <th><input id="qGross" type="search" class="numf" placeholder="e.g. &gt;5" aria-label="Filter gross sold units" autocomplete="off"></th>
+            <th><input id="qNet" type="search" class="numf" placeholder="e.g. &gt;5" aria-label="Filter net sold units" autocomplete="off"></th>
+            <th><input id="qStock" type="search" class="numf" placeholder="e.g. 0 or &lt;=10" aria-label="Filter available stock" autocomplete="off"></th>
+          </tr>
+        </thead>
+        <tbody id="body"></tbody>
+        <tfoot><tr id="footRow"></tr></tfoot>
+      </table>
+      <div class="empty" id="empty" hidden>No SKUs match these filters.</div>
+    </div>
+    <div class="pager">
+      <span id="pageInfo"></span>
+      <span class="btns"><button class="btn" id="prev" type="button">Previous</button><button class="btn" id="next" type="button">Next</button></span>
+    </div>
+  </section>
+  <p class="note" id="srcNote"></p>
+</div>
+
+<script>
+/* Product sales and stock: runs on erp.blackbeiger.com next to the ERP and uses its sign-in.
+   Data comes from the ERP edge function product-sales-stock (sales from ShopifyQL, available stock
+   from a cache that any signed-in user can refresh with the Refresh stock button). */
+const CONFIG = {
+  supabaseUrl: "https://pxshmlzcuboucsqjmwbe.supabase.co",
+  anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4c2htbHpjdWJvdWNzcWptd2JlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc4MTk5NTcsImV4cCI6MjEwMzM5NTk1N30.EaeHaJikEDfeFQlbQArn8m_XrIQ6iS2z9kSITavI4bs", /* public key, safe in a web page */
+  endpoint: "https://pxshmlzcuboucsqjmwbe.supabase.co/functions/v1/product-sales-stock",
+  erpUrl: "/",
+  lowStockMax: 10,
+  pageSize: 100
+};
+const sb = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.anonKey);
+
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n).toLocaleString("en-US");
+const pad = n => String(n).padStart(2,"0");
+const iso = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const addDays = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+const prettyDate = s => new Date(s+"T00:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+/* The store runs on Pakistan time, so "today" is today there whatever the device clock says. */
+const todayPK = () => new Date(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi"}).format(new Date())+"T00:00:00");
+
+const COLS = [
+  {key:"product_name", label:"Product Name", num:false, cls:"name"},
+  {key:"sku", label:"SKU", num:false, cls:"sku"},
+  {key:"gross_sold_units", label:"Gross Sold Units", num:true},
+  {key:"net_sold_units", label:"Net Sold Units", num:true},
+  {key:"available_stock", label:"Available Stock", num:true}
+];
+const state = { rows:[], from:"", to:"", sortKey:"gross_sold_units", sortDir:-1, page:0, stockAt:null, busy:false, autoTried:false };
+
+/* ---------- sign in ---------- */
+async function accessToken(){ const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : null; }
+function showSignedIn(user){
+  $("loginBox").hidden = true; document.querySelector(".wrap").classList.remove("signedout");
+  $("who").textContent = user.email || ""; $("signOut").hidden = false; $("sourceChip").hidden = false;
+}
+function showSignedOut(){
+  $("loginBox").hidden = false; document.querySelector(".wrap").classList.add("signedout");
+  $("who").textContent = ""; $("signOut").hidden = true; $("sourceChip").hidden = true; $("rangeLabel").textContent = "Sign in to see the report";
+}
+async function api(payload){
+  const t = await accessToken();
+  if(!t){ showSignedOut(); throw new Error("Please sign in again."); }
+  const r = await fetch(CONFIG.endpoint, { method:"POST", headers:{ "Authorization":"Bearer "+t, "apikey":CONFIG.anonKey, "Content-Type":"application/json" }, body:JSON.stringify(payload) });
+  const j = await r.json().catch(()=>({}));
+  if(r.status===401){ showSignedOut(); throw new Error("Your sign-in has expired. Please sign in again."); }
+  if(!r.ok) throw new Error(j.error || ("The ERP service answered "+r.status+"."));
+  return j;
+}
+
+/* ---------- date range ---------- */
+function applyPreset(){
+  const v = $("preset").value, today = todayPK();
+  if(v==="custom") return;
+  let f, t = today;
+  if(v==="today") f = today;
+  else if(v==="yesterday"){ f = t = addDays(today,-1); }
+  else if(v==="thismonth") f = new Date(today.getFullYear(), today.getMonth(), 1);
+  else if(v==="lastmonth"){ f = new Date(today.getFullYear(), today.getMonth()-1, 1); t = new Date(today.getFullYear(), today.getMonth(), 0); }
+  else f = addDays(today, -(parseInt(v,10)-1));
+  $("from").value = iso(f); $("to").value = iso(t);
+}
+
+/* ---------- run and refresh ---------- */
+function showErr(m){ const e=$("err"); e.textContent=m; e.hidden=false; }
+function setBusy(on, msg){
+  state.busy = on;
+  ["apply","refreshStock"].forEach(id=>$(id).disabled = on);
+  $("busyNote").textContent = on ? msg : ""; $("busyNote").hidden = !on;
+}
+async function run(){
+  const from = $("from").value, to = $("to").value;
+  $("err").hidden = true;
+  if(!from || !to){ showErr("Choose a start and an end date."); return; }
+  if(from > to){ showErr("The start date is after the end date."); return; }
+  state.from = from; state.to = to; state.page = 0;
+  setBusy(true, "Loading sales from Shopify…");
+  try{
+    const res = await api({ from, to });
+    state.rows = res.rows || []; state.stockAt = res.stock_updated_at || null;
+    render();
+    if(!state.stockAt && !state.autoTried){ state.autoTried = true; setBusy(false); await refreshStock(true); return; }
+  }catch(e){ showErr(e.message || "The report could not be loaded."); }
+  finally{ if(state.busy) setBusy(false); }
+}
+async function refreshStock(first){
+  $("err").hidden = true;
+  setBusy(true, first ? "Loading available stock from Shopify for the first time. This takes about a minute." : "Refreshing available stock from Shopify. This takes about a minute.");
+  try{ await api({ action:"refresh_stock" }); }
+  catch(e){ setBusy(false); showErr(e.message || "The stock refresh failed."); return; }
+  setBusy(false); await run();
+}
+function stockAgo(){
+  if(!state.stockAt) return "not loaded yet";
+  const mins = Math.max(0, Math.round((Date.now()-new Date(state.stockAt).getTime())/60000));
+  const clock = new Date(state.stockAt).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Karachi"});
+  return clock+" ("+(mins<1?"just now":mins<60?mins+" min ago":Math.round(mins/60)+" h ago")+")";
+}
+
+const LOW = () => CONFIG.lowStockMax;
+const level = s => s<=0 ? "out" : s<=LOW() ? "low" : "in";
+/* Number filter: "5" or "=5" equals, ">5", ">=5", "<5", "<=5", "2-10" is a range. Anything else is ignored. */
+function numTest(text){
+  const t = text.trim().replace(/\s+/g,"");
+  if(!t) return null;
+  let m = t.match(/^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)$/);
+  if(m){ const a=+m[1], b=+m[2]; return v=>v>=Math.min(a,b) && v<=Math.max(a,b); }
+  m = t.match(/^(>=|<=|>|<|=)?(-?\d+(?:\.\d+)?)$/);
+  if(!m) return null;
+  const n = +m[2], op = m[1] || "=";
+  return op===">" ? v=>v>n : op===">=" ? v=>v>=n : op==="<" ? v=>v<n : op==="<=" ? v=>v<=n : v=>v===n;
+}
+/* A variant SKU looks like LS1094-38: style code, then size. "Only SKU" drops the size and adds the sizes up. */
+const baseSku = s => s.replace(/-\d+(\.\d+)?$/, "");
+function grouped(rows){
+  if($("view").value!=="sku") return rows;
+  const m = new Map();
+  rows.forEach(r=>{
+    const k = baseSku(r.sku) || r.product_name;
+    const c = m.get(k) || {product_name:r.product_name, sku:k, gross_sold_units:0, net_sold_units:0, available_stock:0};
+    c.gross_sold_units += r.gross_sold_units; c.net_sold_units += r.net_sold_units; c.available_stock += r.available_stock;
+    m.set(k,c);
+  });
+  return [...m.values()];
+}
+function visible(){
+  const qn = $("qName").value.trim().toLowerCase(), qs = $("qSku").value.trim().toLowerCase(), sf = $("stockFilter").value;
+  const tg = numTest($("qGross").value), tn = numTest($("qNet").value), ts = numTest($("qStock").value);
+  let r = grouped(state.rows).filter(x=>{
+    if(qn && !x.product_name.toLowerCase().includes(qn)) return false;
+    if(qs && !x.sku.toLowerCase().includes(qs)) return false;
+    if(tg && !tg(x.gross_sold_units)) return false;
+    if(tn && !tn(x.net_sold_units)) return false;
+    if(ts && !ts(x.available_stock)) return false;
+    if(sf==="out") return x.available_stock<=0;
+    if(sf==="low") return x.available_stock>0 && x.available_stock<=LOW();
+    if(sf==="in") return x.available_stock>LOW();
+    if(sf==="sold-out") return x.available_stock<=0 && x.gross_sold_units>0;
+    return true;
+  });
+  const k = state.sortKey, d = state.sortDir;
+  r = r.slice().sort((a,b)=>{
+    const A=a[k], B=b[k];
+    const c = typeof A==="number" ? A-B : String(A).localeCompare(String(B),undefined,{numeric:true});
+    return c*d || String(a.sku).localeCompare(String(b.sku));
+  });
+  return r;
+}
+function cell(tag,text,cls){ const c=document.createElement(tag); if(cls) c.className=cls; c.textContent=text; return c; }
+function drawHead(){
+  const tr = $("headRow"); tr.textContent="";
+  COLS.forEach(c=>{
+    const th = document.createElement("th");
+    th.className = c.num?"num":"";
+    th.setAttribute("aria-sort", state.sortKey===c.key ? (state.sortDir>0?"ascending":"descending") : "none");
+    const b = document.createElement("button"); b.type="button";
+    b.append(cell("span",c.label), cell("span", state.sortKey===c.key ? (state.sortDir>0?"▲":"▼") : "↕"));
+    b.addEventListener("click",()=>{ if(state.sortKey===c.key) state.sortDir*=-1; else { state.sortKey=c.key; state.sortDir=c.num?-1:1; } state.page=0; render(); });
+    th.append(b); tr.append(th);
+  });
+}
+function render(){
+  const rows = visible(), size = CONFIG.pageSize, pages = Math.max(1, Math.ceil(rows.length/size));
+  state.page = Math.min(state.page, pages-1);
+  drawHead();
+  const body = $("body"); body.textContent="";
+  rows.slice(state.page*size, (state.page+1)*size).forEach(r=>{
+    const tr = document.createElement("tr");
+    tr.append(cell("td",r.product_name,"name"), cell("td",r.sku,"sku"), cell("td",fmt(r.gross_sold_units),"num"), cell("td",fmt(r.net_sold_units),"num"));
+    const td = document.createElement("td"); td.className="num";
+    td.append(cell("span",fmt(r.available_stock),"pill "+level(r.available_stock))); tr.append(td);
+    body.append(tr);
+  });
+  $("empty").hidden = rows.length>0;
+  const g = rows.reduce((s,r)=>s+r.gross_sold_units,0), n = rows.reduce((s,r)=>s+r.net_sold_units,0);
+  const st = rows.reduce((s,r)=>s+Math.max(0,r.available_stock),0);
+  const oos = rows.filter(r=>r.available_stock<=0 && r.gross_sold_units>0).length;
+  const f = $("footRow"); f.textContent="";
+  f.append(cell("td","Total for "+fmt(rows.length)+" SKUs"), cell("td",""), cell("td",fmt(g),"num"), cell("td",fmt(n),"num"), cell("td",fmt(st),"num"));
+  $("tSkus").textContent = fmt(rows.length); $("tGross").textContent = fmt(g); $("tNet").textContent = fmt(n);
+  $("tRet").textContent = g>0 ? fmt(g-n)+" units returned or removed" : "";
+  $("tStock").textContent = fmt(st); $("tOos").textContent = fmt(oos);
+  $("pageInfo").textContent = rows.length ? "Showing "+fmt(state.page*size+1)+" to "+fmt(Math.min(rows.length,(state.page+1)*size))+" of "+fmt(rows.length) : "No rows";
+  $("prev").disabled = state.page<=0; $("next").disabled = state.page>=pages-1;
+  setHeadHeight();
+  $("rangeLabel").textContent = prettyDate(state.from)+(state.from===state.to?"":" to "+prettyDate(state.to));
+  drawSource();
+}
+function csvOut(){
+  const esc = v => { v=String(v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+  const lines = [COLS.map(c=>c.label).join(",")];
+  visible().forEach(r=>lines.push(COLS.map(c=>esc(r[c.key])).join(",")));
+  return lines.join("\n");
+}
+
+
+function drawSource(){
+  const chip = $("sourceChip"); chip.textContent = ""; chip.className = "source";
+  chip.append(cell("b","Live"), cell("span","Sales from Shopify now. Stock as of "+stockAgo()));
+  $("srcNote").textContent = "Gross is units ordered before returns. Net is after returns and removed items. Available stock is what Shopify can sell now, summed over locations, and is as fresh as the time shown. Press Refresh stock to update it.";
+}
+function setHeadHeight(){ const h=$("headRow").offsetHeight; if(h) document.documentElement.style.setProperty("--hh", h+"px"); }
+
+/* ---------- wiring ---------- */
+addEventListener("resize", setHeadHeight);
+$("preset").addEventListener("change",()=>{ applyPreset(); run(); });
+["from","to"].forEach(id=>$(id).addEventListener("change",()=>{ $("preset").value="custom"; }));
+$("apply").addEventListener("click",run);
+$("refreshStock").addEventListener("click",()=>refreshStock(false));
+["qName","qSku","qGross","qNet","qStock"].forEach(id=>$(id).addEventListener("input",()=>{ state.page=0; render(); }));
+$("view").addEventListener("change",()=>{ state.page=0; render(); });
+$("stockFilter").addEventListener("change",()=>{ state.page=0; render(); });
+$("prev").addEventListener("click",()=>{ state.page--; render(); });
+$("next").addEventListener("click",()=>{ state.page++; render(); });
+$("export").addEventListener("click",()=>{
+  const blob = new Blob(["\ufeff"+csvOut()], {type:"text/csv;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "product-sales-stock_"+state.from+"_to_"+state.to+".csv";
+  document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+});
+$("signOut").addEventListener("click",async()=>{ await sb.auth.signOut(); showSignedOut(); });
+$("loginForm").addEventListener("submit",async e=>{
+  e.preventDefault(); const m=$("loginErr"); m.hidden=true;
+  const { data, error } = await sb.auth.signInWithPassword({ email:$("email").value.trim(), password:$("password").value });
+  if(error){ m.textContent = "Sign in failed: "+error.message; m.hidden=false; return; }
+  $("password").value = ""; showSignedIn(data.user); applyPreset(); run();
+});
+setInterval(()=>{ if(state.stockAt) drawSource(); }, 60000);
+
+(async function start(){
+  applyPreset(); drawHead();
+  const { data } = await sb.auth.getSession();
+  if(data.session){ showSignedIn(data.session.user); run(); } else showSignedOut();
+})();
+
+</script>
+
+</body>
+</html>
