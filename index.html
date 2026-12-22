@@ -308,6 +308,7 @@
       <div class="panel" id="panel-team"></div>
       <div class="panel" id="panel-exports"></div>
       <div class="panel" id="panel-admin"></div>
+      <div class="panel" id="panel-costs"></div>
     </div>
   </div>
 </div>
@@ -434,7 +435,7 @@
       sb.from('grn').select('*').eq('id', grnId).single(),
       sb.from('grn_approvals').select('*').eq('grn_id', grnId).order('acted_at', { ascending:true }),
       sb.from('grn_receiving_lines').select('base_item_code, quantity').eq('grn_id', grnId),
-      sb.from('grn_counted_lines').select('material_id, counted_quantity').eq('grn_id', grnId),
+      sb.from('grn_counted_lines').select('material_id, counted_quantity, packet_size, packet_count').eq('grn_id', grnId),
       sb.from('variance_flags').select('*').eq('grn_id', grnId).order('flagged_at', { ascending:false }),
     ]);
     if(eGrn){ showInfoModal('Error', `<div class="empty">${eGrn.message}</div>`); return; }
@@ -469,14 +470,14 @@
     const countedTotals = {};
     (countedLines||[]).forEach(l => {
       const mat = refData.materials.find(m => m.id === l.material_id);
-      const label = mat ? mat.sku : l.material_id;
+      const label = mat ? (mat.sku || mat.name) : l.material_id;
       countedTotals[label] = (countedTotals[label]||0) + Number(l.counted_quantity);
     });
     const countedTotal = Object.values(countedTotals).reduce((s,v) => s+v, 0);
     const countedHtml = Object.keys(countedTotals).length ? `
-      <h4>Physical Recount</h4>
+      <h4>${grn.grn_type === 'materials' ? 'Delivered' : 'Physical Recount'}</h4>
       <table style="width:100%;">
-        <tr><th>SKU</th><th>Qty</th></tr>
+        <tr><th>${grn.grn_type === 'materials' ? 'Item' : 'SKU'}</th><th>Qty</th></tr>
         ${Object.entries(countedTotals).map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('')}
         <tr style="font-weight:700;"><td>Total</td><td>${countedTotal}</td></tr>
       </table>` : '';
@@ -502,6 +503,7 @@
       ${flagsHtml}
       ${recvHtml}
       ${countedHtml}
+      ${packBreakdownHtml(countedLines)}
     `;
     showInfoModal(vendorName(grn.vendor_id), body);
   }
@@ -529,7 +531,7 @@
   let localCountedLines = [];   // built up locally, written to DB only on Submit
   let currentGrnReceivedQty = {};   // {base_item_code: quantity} for the GRN currently open in Add Details
   let selectedApprovalGrn = null;
-  let refData = { vendors: [], materials: [], users: [] };
+  let refData = { vendors: [], materials: [], users: [], vendorMaterials: [] };
   let activeTab = 'owner';
   let ledgerView = 'vendor';
   let ledgerFilters = { fromDate:'', toDate:'' };
@@ -581,12 +583,12 @@
   // query), not the real security boundary. The real boundary is the
   // RLS policies (migration 12), which block this data even if
   // someone bypasses the UI entirely via the browser console.
-  const READY_TABS = ['boy','approver','owner','discrepancies','ledger','admin','exports','team','products'];
+  const READY_TABS = ['boy','approver','owner','discrepancies','ledger','admin','exports','team','products','costs'];
   const ROLE_TABS = {
     warehouse_boy: ['boy'],
     approver: ['approver','products'],
-    owner: ['boy','approver','owner','discrepancies','ledger','team','exports','products','admin'],
-    admin: ['boy','approver','owner','discrepancies','ledger','team','exports','products','admin'],
+    owner: ['boy','approver','owner','discrepancies','ledger','team','exports','products','admin','costs'],
+    admin: ['boy','approver','owner','discrepancies','ledger','team','exports','products','admin','costs'],
   };
   function allowedTabs(){ return (me && ROLE_TABS[me.role]) || []; }
 
@@ -624,7 +626,7 @@
   const NAV_GROUPS = [
     { label:'Receiving', items:[ {id:'boy', label:'Warehouse Boy'}, {id:'approver', label:'Approver'} ]},
     { label:'Reporting', items:[ {id:'owner', label:'Owner Dashboard'}, {id:'discrepancies', label:'Discrepancies'}, {id:'ledger', label:'Ledger'}, {id:'team', label:'Team Activity'}, {id:'exports', label:'Exports'}, {id:'products', label:'Product Sales & Stock'} ]},
-    { label:'Setup', items:[ {id:'admin', label:'Admin'} ]},
+    { label:'Setup', items:[ {id:'admin', label:'Admin'}, {id:'costs', label:'Costs & Discounts'} ]},
   ];
 
   function renderTabs(){
@@ -686,6 +688,7 @@
     else if(id === 'boy') await renderBoy();
     else if(id === 'approver') await renderApprover();
     else if(id === 'admin') await renderAdmin();
+    else if(id === 'costs') await renderCosts();
     else if(id === 'exports') await renderExports();
     else if(id === 'team') await renderTeamActivity();
     else renderComingSoon(id);
@@ -731,6 +734,11 @@
     refData.vendors = vendors || [];
     refData.materials = materials || [];
     refData.users = users || [];
+    // "Pouch - ALI" style choices for the materials Log Delivery form. A failure here must never block the app.
+    try{
+      const { data: vms, error: e4 } = await sb.from('vendor_materials').select('*').order('sort_order').order('label');
+      refData.vendorMaterials = e4 ? [] : (vms || []);
+    }catch(_){ refData.vendorMaterials = []; }
   }
   function vendorName(id){ const v = refData.vendors.find(x => x.id === id); return v ? v.name : '—'; }
   function userName(id){ const u = refData.users.find(x => x.id === id); return u ? u.full_name : '—'; }
@@ -1336,6 +1344,7 @@
   let pendingPhotoBlob = null;
 
   function renderLogDeliveryForm(){
+    logPackLines = [];
     if(refData.vendors.length === 0){
       document.getElementById('boyFormArea').innerHTML = `<div class="card2 accent-log"><h3>LOG DELIVERY</h3><div class="empty">No vendors set up yet — ask the admin to add one.</div></div>`;
       return;
@@ -1349,7 +1358,7 @@
           <option value="stock">Stock</option>
           <option value="materials">Materials</option>
         </select>
-        <label>Vendor</label>
+        <label id="logVendorLabel">Vendor</label>
         <select id="logVendor" onchange="onLogVendorChange()"></select>
         <div style="display:flex; gap:8px;">
           <div style="flex:1;"><label>Date</label><input type="date" id="logEntryDate" value="${todayStr()}"></div>
@@ -1368,32 +1377,116 @@
 
   function onLogCategoryChange(){
     const cat = document.getElementById('logCategory').value;
-    const vendorsOfCat = refData.vendors.filter(v => v.category === cat);
     const vSel = document.getElementById('logVendor');
-    vSel.innerHTML = vendorsOfCat.length
-      ? vendorsOfCat.map(v => `<option value="${v.id}">${v.name}</option>`).join('')
-      : '<option value="">No vendors of this category yet</option>';
+    const lab = document.getElementById('logVendorLabel');
+    if(cat === 'materials'){
+      // Every choice is "Material - VENDOR" (e.g. Pouch - ALI) so the boy picks the right one at a glance.
+      const choices = logMaterialChoices();
+      if(lab) lab.textContent = 'Material - Vendor';
+      vSel.innerHTML = choices.length
+        ? choices.map(c => `<option value="${c.id}">${c.label}</option>`).join('')
+        : '<option value="">Nothing set up yet — ask the admin</option>';
+    } else {
+      const vendorsOfCat = refData.vendors.filter(v => v.category === cat);
+      if(lab) lab.textContent = 'Vendor';
+      vSel.innerHTML = vendorsOfCat.length
+        ? vendorsOfCat.map(v => `<option value="${v.id}">${v.name}</option>`).join('')
+        : '<option value="">No vendors of this category yet</option>';
+    }
     onLogVendorChange();
+  }
+  // ---- Pouch: lines of "first packet count x total packet count"; the app multiplies and adds up ----
+  let logPackLines = [];
+  function fmtNum(n){ return Number(n).toLocaleString('en-US'); }
+  function logPackTotal(){ return logPackLines.reduce((t, l) => t + l.size * l.count, 0); }
+  function logPackLive(){
+    const a = Number(document.getElementById('logPackSize').value), b = Number(document.getElementById('logPackCount').value);
+    const el = document.getElementById('logPackLiveTxt');
+    if(el) el.textContent = (a > 0 && b > 0) ? `${fmtNum(a)} × ${fmtNum(b)} = ${fmtNum(a*b)}` : '';
+  }
+  // null = both empty, false = typed but not valid, else {size,count}
+  function logPackRead(){
+    const sEl = document.getElementById('logPackSize'), cEl = document.getElementById('logPackCount');
+    if(!sEl || !cEl) return null;
+    const s1 = sEl.value.trim(), c1 = cEl.value.trim();
+    if(!s1 && !c1) return null;
+    const a = Number(s1), b = Number(c1);
+    if(!a || !b || a <= 0 || b <= 0 || a !== Math.floor(a) || b !== Math.floor(b)) return false;
+    return { size:a, count:b };
+  }
+  function logPackAdd(){
+    const r = logPackRead();
+    if(!r){ alert('Type the first packet count and the total packet count (whole numbers)'); return false; }
+    if(logPackLines.length >= 30){ alert('That is enough lines for one delivery (30 at most)'); return false; }
+    if(r.size * r.count > 10000000){ alert('That number looks wrong — please check it'); return false; }
+    logPackLines.push(r);
+    document.getElementById('logPackSize').value = ''; document.getElementById('logPackCount').value = '';
+    logPackLive(); logPackRender();
+    const f = document.getElementById('logPackSize'); if(f) f.focus();
+    return true;
+  }
+  function logPackRemove(i){ logPackLines.splice(i, 1); logPackRender(); }
+  function logPackRender(){
+    const box = document.getElementById('logPackList');
+    if(!box) return;
+    box.innerHTML = logPackLines.length ? logPackLines.map((l, i) => `
+      <div class="list-item" style="cursor:default; padding:8px 12px; margin-bottom:6px;">
+        <div class="top"><span><b>${fmtNum(l.size)}</b> × <b>${fmtNum(l.count)}</b> = <b>${fmtNum(l.size * l.count)}</b></span>
+          <button type="button" class="icon-btn-delete" style="width:30px; height:30px;" aria-label="Remove this line" onclick="logPackRemove(${i})">✕</button></div>
+      </div>`).join('') + `<div class="modal-total">Total: ${fmtNum(logPackTotal())} pieces</div>` : '';
+  }
+  // The active "Material - VENDOR" choices (vendor must still be active too)
+  function logMaterialChoices(){
+    return (refData.vendorMaterials || []).filter(vm => {
+      if(vm.active === false) return false;
+      const v = refData.vendors.find(x => x.id === vm.vendor_id);
+      return v && v.category === 'materials' && v.active !== false;
+    });
+  }
+  function logSelectedMaterialChoice(){
+    const vSel = document.getElementById('logVendor');
+    return vSel ? logMaterialChoices().find(c => c.id === vSel.value) : null;
   }
 
   function onLogVendorChange(){
     const vSel = document.getElementById('logVendor');
     if(!vSel) return;
-    const vendor = refData.vendors.find(v => v.id === vSel.value);
+    const isMat = document.getElementById('logCategory').value === 'materials';
+    const choice = isMat ? logSelectedMaterialChoice() : null;
+    const vendor = isMat ? (choice ? refData.vendors.find(v => v.id === choice.vendor_id) : null) : refData.vendors.find(v => v.id === vSel.value);
     const container = document.getElementById('logDynamicFields');
     if(vendor && vendor.category === 'stock'){
       container.innerHTML = `
         <h4 style="font-size:14px; color:var(--bb-ink);">Total Quantity</h4>
         <input type="number" inputmode="numeric" id="logTotalQty" placeholder="e.g. 100">
       `;
+    } else if(isMat && choice && choice.entry_mode === 'packets'){
+      container.innerHTML = `
+        <h4 style="font-size:14px; color:var(--bb-ink);">Count</h4>
+        <div style="display:flex; gap:8px;">
+          <div style="flex:1;"><label>First packet count</label><input type="number" inputmode="numeric" id="logPackSize" placeholder="e.g. 200" min="1" step="1" oninput="logPackLive()"></div>
+          <div style="flex:1;"><label>Total packet count</label><input type="number" inputmode="numeric" id="logPackCount" placeholder="e.g. 100" min="1" step="1" oninput="logPackLive()"></div>
+        </div>
+        <div id="logPackLiveTxt" style="font-family:'IBM Plex Mono', monospace; font-size:14px; font-weight:700; min-height:20px; margin:-6px 0 8px;"></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="logPackAdd()">+ Add</button>
+        <div id="logPackList" style="margin-top:10px;"></div>
+      `;
+      logPackRender();
+    } else if(isMat && choice){
+      const prev = document.getElementById('logMatQty') ? document.getElementById('logMatQty').value : '';
+      container.innerHTML = `
+        <h4 style="font-size:14px; color:var(--bb-ink);">Quantity</h4>
+        <input type="number" inputmode="numeric" id="logMatQty" placeholder="e.g. 500" min="1" step="1" value="${prev}">
+      `;
     } else {
       container.innerHTML = '';
     }
     const hint = document.getElementById('photoHint');
     if(hint && vendor){
-      hint.textContent = vendor.photo_required ? 'Required — ' + vendor.name + ' needs a photo.' : 'Optional — ' + vendor.name + ' usually doesn\u2019t need one.';
+      const nm = isMat && choice ? choice.label : vendor.name;
+      hint.textContent = vendor.photo_required ? 'Required — ' + nm + ' needs a photo.' : 'Optional — ' + nm + ' usually doesn\u2019t need one.';
       hint.style.color = vendor.photo_required ? 'var(--bb-rust)' : 'var(--bb-ink-muted)';
-    }
+    } else if(hint){ hint.textContent = ''; }
   }
 
   // Downscales to a reasonable max width and re-encodes as JPEG before
@@ -1592,6 +1685,7 @@
   }
 
   function submitLogDelivery(){
+    if(document.getElementById('logCategory').value === 'materials'){ submitLogMaterials(); return; }
     const vSel = document.getElementById('logVendor');
     const vendor = refData.vendors.find(v => v.id === vSel.value);
     if(!vendor){ alert('Select a vendor'); return; }
@@ -1614,7 +1708,40 @@
     showConfirmModal('Check before submitting', body, () => doSubmitLogDelivery(vendor, billNo, entryDate, totalQty));
   }
 
-  async function doSubmitLogDelivery(vendor, billNo, entryDate, totalQty){
+  // Materials: pick "Material - VENDOR", type the quantity, and it goes straight to the approver.
+  function submitLogMaterials(){
+    const choice = logSelectedMaterialChoice();
+    if(!choice){ alert('Choose the material from the list'); return; }
+    const vendor = refData.vendors.find(v => v.id === choice.vendor_id);
+    if(!vendor){ alert('Choose the material from the list'); return; }
+    const entryDate = document.getElementById('logEntryDate').value || todayStr();
+    if(entryDate > rtToday()){ alert('The date cannot be in the future'); return; }
+    const billNo = document.getElementById('logBillNo').value.trim();
+    let lines, qty, linesHtml = '';
+    if(choice.entry_mode === 'packets'){
+      const r = logPackRead();
+      if(r === false){ alert('Type the first packet count and the total packet count (whole numbers)'); return; }
+      if(r && !logPackAdd()) return;      // typed but not added yet: add it for him
+      if(!logPackLines.length){ alert('Add at least one line: first packet count and total packet count'); return; }
+      lines = logPackLines.map(l => ({ packet_size: l.size, packets: l.count }));
+      qty = logPackTotal();
+      linesHtml = logPackLines.map(l => `<div style="font-family:'IBM Plex Mono', monospace; font-size:13px; margin:2px 0;">${fmtNum(l.size)} × ${fmtNum(l.count)} = ${fmtNum(l.size * l.count)}</div>`).join('');
+    } else {
+      qty = Number(document.getElementById('logMatQty').value);
+      if(!qty || qty <= 0 || qty !== Math.floor(qty)){ alert('Enter the quantity (a whole number)'); return; }
+      lines = [{ qty }];
+    }
+    if(vendor.photo_required && !pendingPhotoBlob){ alert('A photo is required for ' + choice.label); return; }
+    const body = `
+      <p style="font-size:12.5px; color:var(--bb-ink-muted); margin-top:0;">${rtEsc(choice.label)} · ${entryDate}${billNo ? ' · '+rtEsc(billNo) : ''}</p>
+      ${linesHtml}
+      <div class="modal-total">${choice.entry_mode === 'packets' ? 'Total' : 'Quantity'}: ${fmtNum(qty)}</div>
+      <p class="section-note">This goes to the approver as soon as you log it.</p>
+    `;
+    showConfirmModal('Check before submitting', body, () => doSubmitLogDelivery(vendor, billNo, entryDate, qty, choice, lines));
+  }
+
+  async function doSubmitLogDelivery(vendor, billNo, entryDate, totalQty, matChoice, matLines){
     if(writeInFlight) return;
     writeInFlight = true;
     const btn = document.getElementById('logDeliveryBtn');
@@ -1629,7 +1756,16 @@
         slipPhotoPath = path;
       }
 
-      const { data, error } = await sb.rpc('log_grn_delivery', {
+      const { data, error } = matChoice
+        ? await sb.rpc('log_materials_delivery', {
+            p_client_submission_id: clientSubmissionId,
+            p_vendor_material_id: matChoice.id,
+            p_lines: matLines,
+            p_bill_no: billNo || null,
+            p_entry_date: entryDate,
+            p_slip_path: slipPhotoPath
+          })
+        : await sb.rpc('log_grn_delivery', {
         p_client_submission_id: clientSubmissionId,
         p_grn_type: vendor.category,
         p_vendor_id: vendor.id,
@@ -1643,7 +1779,10 @@
 
       if(error){ alert('Could not log delivery: ' + error.message); return; }
 
-      if(vendor.category === 'stock'){
+      if(matChoice){
+        // Materials are complete in one step — nothing more to add, it is already with the approver.
+        showInlineSuccess(() => renderLogDeliveryForm());
+      } else if(vendor.category === 'stock'){
         // Stock goes straight to the approval queue now — there's no
         // "add details" step left for the boy to do here at all.
         showInlineSuccess(() => renderLogDeliveryForm());
@@ -1658,6 +1797,29 @@
       writeInFlight = false;
       if(btn){ btn.disabled = false; btn.textContent = 'Log This Delivery'; }
     }
+  }
+
+  // The packet lines of a Pouch delivery (first packet count × total packet count), when there are any
+  function packBreakdownHtml(lines){
+    const pk = (lines || []).filter(l => l.packet_size != null && l.packet_count != null);
+    if(!pk.length) return '';
+    const total = pk.reduce((t, l) => t + Number(l.counted_quantity), 0);
+    return `<h4>Packets</h4><table style="width:100%;"><tr><th>First packet count</th><th>Total packet count</th><th>Pieces</th></tr>
+      ${pk.map(l => `<tr><td>${fmtNum(l.packet_size)}</td><td>${fmtNum(l.packet_count)}</td><td>${fmtNum(l.counted_quantity)}</td></tr>`).join('')}
+      <tr style="font-weight:700;"><td colspan="2">Total</td><td>${fmtNum(total)}</td></tr></table>`;
+  }
+  // "Card × 500" for materials deliveries (one query for a whole list)
+  async function matSummaryMap(grns){
+    const ids = (grns || []).filter(g => g.grn_type === 'materials').map(g => g.id);
+    const out = {};
+    if(!ids.length) return out;
+    try{
+      const { data } = await sb.from('grn_counted_lines').select('grn_id, material_id, counted_quantity').in('grn_id', ids);
+      const per = {};
+      (data || []).forEach(l => { const o = (per[l.grn_id] = per[l.grn_id] || {}); o[l.material_id] = (o[l.material_id] || 0) + Number(l.counted_quantity); });
+      Object.keys(per).forEach(gid => { out[gid] = Object.entries(per[gid]).map(([mid, q]) => materialName(mid) + ' × ' + Number(q).toLocaleString('en-US')).join(', '); });
+    }catch(_){}
+    return out;
   }
 
   // ---------- HISTORY ----------
@@ -1692,6 +1854,7 @@
     if(error){ area.innerHTML = `<div class="card2 accent-history"><div class="empty">Could not load: ${error.message}</div></div>`; return; }
 
     const revm = await revMap('grn');
+    const matSum = await matSummaryMap(data);
     const vendorOpts = refData.vendors.map(v => `<option value="${v.id}" ${historyFilters.vendorId===v.id?'selected':''}>${v.name}</option>`).join('');
 
     area.innerHTML = `
@@ -1710,7 +1873,7 @@
           ${(data||[]).length===0 ? '<div class="empty">No entries found for this filter.</div>' : data.map(g => `
             <div class="list-item" style="cursor:pointer;" onclick="openHistoryDetail('${g.id}')">
               <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
-              <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)} · ${friendlyGrnStatus(g)}${revChip(revm[g.id])}</div>
+              <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)}${matSum[g.id] ? ' · ' + matSum[g.id] : ''} · ${friendlyGrnStatus(g)}${revChip(revm[g.id])}</div>
             </div>
           `).join('')}
         </div>
@@ -1733,7 +1896,7 @@
 
     const [{ data: recvLines }, { data: countedLines }] = await Promise.all([
       sb.from('grn_receiving_lines').select('base_item_code, quantity').eq('grn_id', grnId),
-      sb.from('grn_counted_lines').select('material_id, counted_quantity').eq('grn_id', grnId),
+      sb.from('grn_counted_lines').select('material_id, counted_quantity, packet_size, packet_count').eq('grn_id', grnId),
     ]);
 
     let photoHtml = '<div class="empty">No photo attached.</div>';
@@ -1747,9 +1910,10 @@
     const countedTotals = {};
     (countedLines||[]).forEach(l => {
       const mat = refData.materials.find(m => m.id === l.material_id);
-      const label = mat ? mat.sku : l.material_id;
+      const label = mat ? (mat.sku || mat.name) : l.material_id;
       countedTotals[label] = (countedTotals[label]||0) + Number(l.counted_quantity);
     });
+    const isMatGrn = grn.grn_type === 'materials';
 
     if(grn.grn_type === 'stock'){ const blk = await revGrnBlock(grn, photoHtml, false); photoHtml = blk.html; }
     showInfoModal(vendorName(grn.vendor_id), `
@@ -1757,11 +1921,12 @@
         <p class="section-note">${grn.receiving_book_ref||'no bill no'} · ${fmtDate(grn.entry_date || grn.created_at)} · logged by ${userName(grn.created_by)} · status: ${friendlyGrnStatus(grn)}</p>
         ${grn.grn_type === 'stock' && grn.total_quantity_reported ? `<div class="modal-total">Total Quantity Reported: ${grn.total_quantity_reported}</div>` : ''}
         ${photoHtml}
-        <h4>Receiving Book</h4>
+        ${isMatGrn ? '' : `<h4>Receiving Book</h4>
         ${(recvLines||[]).length
           ? `<div class="table-scroll"><table><tr><th>Code</th><th>Qty</th></tr>${recvLines.map(l=>`<tr><td>${l.base_item_code}</td><td>${l.quantity}</td></tr>`).join('')}</table></div>`
-          : (grn.grn_type === 'stock' ? '<div class="empty">Awaiting SKU breakdown from the approver.</div>' : '<div class="empty">Materials delivery — no code-level lines.</div>')}
-        ${Object.keys(countedTotals).length ? `<h4>Scanned</h4><div class="table-scroll"><table><tr><th>SKU</th><th>Qty</th></tr>${Object.entries(countedTotals).map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table></div>` : ''}
+          : (grn.grn_type === 'stock' ? '<div class="empty">Awaiting SKU breakdown from the approver.</div>' : '<div class="empty">Materials delivery — no code-level lines.</div>')}`}
+        ${Object.keys(countedTotals).length ? `<h4>${isMatGrn ? 'Delivered' : 'Scanned'}</h4><div class="table-scroll"><table><tr><th>${isMatGrn ? 'Item' : 'SKU'}</th><th>Qty</th></tr>${Object.entries(countedTotals).map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table></div>` : ''}
+        ${packBreakdownHtml(countedLines)}
       </div>
     `);
   }
@@ -2584,6 +2749,7 @@
     else {
       const omsMap = await omsTagFetch(queue.map(g => g.id));
       const revm = await revMap('grn');
+      const matSum = await matSummaryMap(queue);
       queueList.innerHTML = (await Promise.all(queue.map(async g => {
         let statusLabel;
         if(g.grn_type === 'stock'){
@@ -2597,7 +2763,7 @@
         }
         return `<div class="list-item" style="cursor:pointer;" onclick="openApprovalDetail('${g.id}')">
           <div class="top"><b>${vendorName(g.vendor_id)}</b><span class="badge ${g.grn_type}">${g.grn_type}</span></div>
-          <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)}${g.grn_type==='stock' && g.total_quantity_reported ? ' · total: '+g.total_quantity_reported : ''} . ${statusLabel}${omsTagHtml(g, omsMap)}${revChip(revm[g.id])}</div>
+          <div class="meta">${g.receiving_book_ref||'no bill no'} · ${fmtDate(g.entry_date || g.created_at)}${g.grn_type==='stock' && g.total_quantity_reported ? ' · total: '+g.total_quantity_reported : ''}${matSum[g.id] ? ' · '+matSum[g.id] : ''} . ${statusLabel}${omsTagHtml(g, omsMap)}${revChip(revm[g.id])}</div>
         </div>`;
       }))).join('');
     }
@@ -2855,10 +3021,10 @@
         </div>`;
       }
     } else {
-      const { data: lines } = await sb.from('grn_counted_lines').select('material_id, counted_quantity').eq('grn_id', grnId);
+      const { data: lines } = await sb.from('grn_counted_lines').select('material_id, counted_quantity, packet_size, packet_count').eq('grn_id', grnId);
       const totals = {};
       (lines||[]).forEach(l => { totals[l.material_id] = (totals[l.material_id]||0) + Number(l.counted_quantity); });
-      breakdownHtml = `<div class="table-scroll"><table><tr><th>Item</th><th>Qty</th></tr>${Object.keys(totals).map(mid => `<tr><td>${materialName(mid)}</td><td>${totals[mid]}</td></tr>`).join('')}</table></div>`;
+      breakdownHtml = `<div class="table-scroll"><table><tr><th>Item</th><th>Qty</th></tr>${Object.keys(totals).map(mid => `<tr><td>${materialName(mid)}</td><td>${totals[mid]}</td></tr>`).join('')}</table></div>` + packBreakdownHtml(lines);
     }
 
     detailBody().innerHTML = `
@@ -3410,8 +3576,251 @@
     }
   }
 
+
+  // ---------- COSTS & DISCOUNTS (owner / admin only; materials) ----------
+  // Cost = price per piece, effective from a date. Nothing is edited or deleted: a mistake is REVERSED (kept, with a reason).
+  let costsState = { from:'', to:'', costs:[], discounts:[], lines:[], histOpen:{}, vms:[], error:'' };
+  function cdMoney(n){ return 'Rs ' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 }); }
+  function cdRate(n){
+    const x = parseFloat(Number(n).toFixed(4));
+    return 'Rs ' + (Math.abs(x * 100 - Math.round(x * 100)) < 1e-9 ? x.toFixed(2) : String(x));
+  }
+  async function renderCosts(){
+    const el = document.getElementById('panel-costs');
+    if(!rtIsOwner()){ el.innerHTML = '<div class="card2"><div class="empty">You do not have access to this screen.</div></div>'; return; }
+    el.innerHTML = '<div class="loading">Loading...</div>';
+    if(!costsState.from){ const t = rtToday(); costsState.from = t.slice(0, 8) + '01'; costsState.to = t; }
+    await costsLoad();
+    costsPaint();
+  }
+  async function costsLoad(){
+    costsState.error = '';
+    const [c, d, l, v] = await Promise.all([
+      sb.from('material_costs').select('*').order('effective_from', { ascending:false }).order('created_at', { ascending:false }),
+      sb.from('vendor_discounts').select('*').order('discount_date', { ascending:false }).order('created_at', { ascending:false }),
+      sb.rpc('materials_account_lines', { p_from: costsState.from || null, p_to: costsState.to || null }),
+      sb.from('vendor_materials').select('*').order('sort_order').order('label')
+    ]);
+    const err = c.error || d.error || l.error || v.error;
+    if(err) costsState.error = err.message;
+    costsState.costs = c.data || []; costsState.discounts = d.data || []; costsState.lines = l.data || [];
+    costsState.vms = v.data || []; refData.vendorMaterials = costsState.vms;
+  }
+  function costsInForce(vmId, onDate){
+    return costsState.costs.filter(c => c.vendor_material_id === vmId && !c.reversed_at && c.effective_from <= onDate)
+      .sort((a, b) => (b.effective_from.localeCompare(a.effective_from)) || (b.created_at.localeCompare(a.created_at)))[0] || null;
+  }
+  function costsUpcoming(vmId, onDate){
+    return costsState.costs.filter(c => c.vendor_material_id === vmId && !c.reversed_at && c.effective_from > onDate)
+      .sort((a, b) => a.effective_from.localeCompare(b.effective_from))[0] || null;
+  }
+  function costsPaint(){
+    const el = document.getElementById('panel-costs');
+    const today = rtToday();
+    const vms = costsState.vms.filter(x => x.active !== false);
+    const mVendors = (refData.vendors || []).filter(v => v.category === 'materials' && v.active !== false);
+
+    const lineCards = vms.map(vm => {
+      const cur = costsInForce(vm.id, today), nxt = costsUpcoming(vm.id, today);
+      const hist = costsState.costs.filter(c => c.vendor_material_id === vm.id);
+      const open = !!costsState.histOpen[vm.id];
+      return `
+        <div class="list-item" style="cursor:default;">
+          <div class="top"><b>${rtEsc(vm.label)}</b><span style="font-weight:700;">${cur ? cdRate(cur.unit_cost) + ' / piece' : '<span style="color:var(--bb-rust);">No cost yet</span>'}</span></div>
+          <div class="meta">${cur ? 'in force since ' + fmtDate(cur.effective_from) : 'Deliveries of this cannot be valued yet'}${nxt ? ' · next: ' + cdRate(nxt.unit_cost) + ' from ' + fmtDate(nxt.effective_from) : ''}</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <button class="btn btn-secondary btn-sm" onclick="cdPick('${vm.id}')">Set / change cost</button>
+            ${hist.length ? `<button class="btn btn-secondary btn-sm" onclick="cdToggleHist('${vm.id}')">${open ? 'Hide' : 'History'} (${hist.length})</button>` : ''}
+          </div>
+          ${open ? `<div style="margin-top:8px;">${hist.map(c => `
+            <div style="border-top:1px solid var(--bb-line); padding:8px 0; ${c.reversed_at ? 'opacity:0.6;' : ''}">
+              <div class="top"><span style="${c.reversed_at ? 'text-decoration:line-through;' : ''}"><b>${cdRate(c.unit_cost)}</b> from ${fmtDate(c.effective_from)}</span>
+                ${c.reversed_at ? '<span class="badge resolved">reversed</span>' : `<button class="icon-btn" onclick="cdReverseCost('${c.id}')">Reverse</button>`}</div>
+              <div class="meta">entered by ${rtEsc(userName(c.created_by))} · ${fmtDate(c.created_at)}${c.note ? ' · ' + rtEsc(c.note) : ''}</div>
+              ${c.reversed_at ? `<div class="meta">Reversed by ${rtEsc(userName(c.reversed_by))} · ${fmtDate(c.reversed_at)} — ${rtEsc(c.reverse_reason)}</div>` : ''}
+            </div>`).join('')}</div>` : ''}
+        </div>`;
+    }).join('') || '<div class="empty">No materials are set up yet (Admin → Material - Vendor List).</div>';
+
+    const discList = costsState.discounts.slice(0, 60).map(d => `
+      <div class="list-item" style="cursor:default; ${d.reversed_at ? 'opacity:0.6;' : ''}">
+        <div class="top"><span style="${d.reversed_at ? 'text-decoration:line-through;' : ''}"><b>${rtEsc(vendorName(d.vendor_id))}</b> · ${cdMoney(d.amount)}</span>
+          ${d.reversed_at ? '<span class="badge resolved">reversed</span>' : `<button class="icon-btn" onclick="cdReverseDiscount('${d.id}')">Reverse</button>`}</div>
+        <div class="meta">${fmtDate(d.discount_date)}${d.ref ? ' · ' + rtEsc(d.ref) : ''}${d.note ? ' · ' + rtEsc(d.note) : ''} · by ${rtEsc(userName(d.created_by))}</div>
+        ${d.reversed_at ? `<div class="meta">Reversed by ${rtEsc(userName(d.reversed_by))} · ${fmtDate(d.reversed_at)} — ${rtEsc(d.reverse_reason)}</div>` : ''}
+      </div>`).join('') || '<div class="empty">No discounts yet.</div>';
+
+    el.innerHTML = `
+      ${costsState.error ? `<div class="card2"><div class="empty" style="color:var(--bb-rust);">Could not load everything: ${rtEsc(costsState.error)}</div></div>` : ''}
+      <div class="grid2">
+        <div class="card2">
+          <h3>Cost per piece</h3>
+          <p class="section-note">A new cost starts from the date you choose. Older deliveries keep the cost that was in force on their own date. Made a mistake? Reverse it — it stays on record — and enter the right one.</p>
+          ${lineCards}
+          <h4 id="cdFormTop">Set or change a cost</h4>
+          <label>Material - Vendor</label>
+          <select id="cdLine">${vms.map(vm => `<option value="${vm.id}">${rtEsc(vm.label)}</option>`).join('')}</select>
+          <div style="display:flex; gap:8px;">
+            <div style="flex:1;"><label>Cost per piece (Rs)</label><input type="number" inputmode="decimal" id="cdCost" min="0" step="any" placeholder="e.g. 4.50"></div>
+            <div style="flex:1;"><label>Effective from</label><input type="date" id="cdFrom" min="2020-01-01" value="${today}"></div>
+          </div>
+          <label>Note (optional)</label><input type="text" id="cdNote" maxlength="300" placeholder="e.g. new rate from Ali">
+          <button class="btn btn-primary" onclick="cdSaveCost()">Save cost</button>
+        </div>
+
+        <div class="card2">
+          <h3>Vendor discount</h3>
+          <p class="section-note">A discount given by a materials vendor. It reduces what is owed to that vendor. Entered by mistake? Reverse it — it stays on record.</p>
+          <label>Vendor</label>
+          <select id="cdDiscVendor">${mVendors.map(v => `<option value="${v.id}">${rtEsc(v.name)}</option>`).join('')}</select>
+          <div style="display:flex; gap:8px;">
+            <div style="flex:1;"><label>Discount (Rs)</label><input type="number" inputmode="decimal" id="cdDiscAmt" min="0" step="any" placeholder="e.g. 5000"></div>
+            <div style="flex:1;"><label>Date</label><input type="date" id="cdDiscDate" min="2020-01-01" max="${today}" value="${today}"></div>
+          </div>
+          <label>Bill no. / reference (optional)</label><input type="text" id="cdDiscRef" maxlength="40">
+          <label>Note (optional)</label><input type="text" id="cdDiscNote" maxlength="300" placeholder="e.g. cash discount">
+          <button class="btn btn-primary" onclick="cdSaveDiscount()">Save discount</button>
+          <h4>Discounts entered</h4>
+          ${discList}
+        </div>
+      </div>
+
+      <div class="card2" style="margin-top:16px;">
+        <h3>Materials account</h3>
+        <p class="section-note">Approved deliveries only. Value = pieces × the cost in force on the delivery date. Deliveries with no cost are not valued yet.</p>
+        <div style="display:flex; gap:8px; align-items:flex-end;">
+          <div style="flex:1;"><label>From</label><input type="date" id="cdAccFrom" value="${costsState.from || ''}" onchange="cdSetRange()"></div>
+          <div style="flex:1;"><label>To</label><input type="date" id="cdAccTo" value="${costsState.to || ''}" onchange="cdSetRange()"></div>
+          <button class="btn btn-secondary btn-sm" style="margin-bottom:14px;" onclick="cdAllTime()">All time</button>
+        </div>
+        <div id="cdAccount">${cdAccountHtml()}</div>
+      </div>`;
+  }
+  function cdAccountHtml(){
+    const lines = costsState.lines;
+    const discs = costsState.discounts.filter(d => !d.reversed_at && (!costsState.from || d.discount_date >= costsState.from) && (!costsState.to || d.discount_date <= costsState.to));
+    const byVendor = {};
+    lines.forEach(l => {
+      const o = (byVendor[l.vendor_id] = byVendor[l.vendor_id] || { name:l.vendor_name, qty:0, value:0, noCost:0, disc:0 });
+      o.qty += Number(l.qty);
+      if(l.value == null) o.noCost += 1; else o.value += Number(l.value);
+    });
+    discs.forEach(d => {
+      const o = (byVendor[d.vendor_id] = byVendor[d.vendor_id] || { name:vendorName(d.vendor_id), qty:0, value:0, noCost:0, disc:0 });
+      o.disc += Number(d.amount);
+    });
+    const vendors = Object.values(byVendor).sort((a, b) => a.name.localeCompare(b.name));
+    if(!vendors.length) return '<div class="empty">No approved materials deliveries or discounts in this period.</div>';
+    const tot = vendors.reduce((t, o) => ({ value:t.value + o.value, disc:t.disc + o.disc, noCost:t.noCost + o.noCost }), { value:0, disc:0, noCost:0 });
+    const vendorHtml = vendors.map(o => `
+      <div class="list-item" style="cursor:default;">
+        <div class="top"><b>${rtEsc(o.name)}</b><span style="font-weight:700;">${cdMoney(o.value - o.disc)}</span></div>
+        <div class="meta">Delivered ${fmtNum(o.qty)} pcs · value ${cdMoney(o.value)} · discounts ${cdMoney(o.disc)}</div>
+        ${o.noCost ? `<div class="meta" style="color:var(--bb-rust);">${o.noCost} delivery line${o.noCost>1?'s have':' has'} no cost yet — not valued</div>` : ''}
+      </div>`).join('');
+    const linesHtml = lines.slice(0, 100).map(l => `
+      <div style="border-top:1px solid var(--bb-line); padding:8px 0;">
+        <div class="top"><span><b>${rtEsc(l.label || l.material_name)}</b> · ${fmtDate(l.entry_date)}</span><span>${l.value == null ? '<span style="color:var(--bb-rust);">no cost</span>' : cdMoney(l.value)}</span></div>
+        <div class="meta">Bill ${rtEsc(l.bill_no || '—')} · ${fmtNum(l.qty)} pcs${l.unit_cost != null ? ' × ' + cdRate(l.unit_cost) : ''}</div>
+      </div>`).join('');
+    return `
+      ${vendorHtml}
+      <div class="modal-total">Owed after discounts: ${cdMoney(tot.value - tot.disc)}</div>
+      ${tot.noCost ? `<p class="section-note" style="color:var(--bb-rust);">${tot.noCost} delivery line${tot.noCost>1?'s are':' is'} not valued because no cost applies on its date.</p>` : ''}
+      <h4>Deliveries</h4>${linesHtml || '<div class="empty">None.</div>'}
+      ${lines.length > 100 ? '<p class="section-note">Showing the latest 100 — narrow the dates to see others.</p>' : ''}`;
+  }
+  async function cdSetRange(){
+    costsState.from = document.getElementById('cdAccFrom').value || '';
+    costsState.to = document.getElementById('cdAccTo').value || '';
+    await costsLoad(); costsPaint();
+  }
+  async function cdAllTime(){ costsState.from = ''; costsState.to = ''; await costsLoad(); costsPaint(); }
+  function cdToggleHist(id){ costsState.histOpen[id] = !costsState.histOpen[id]; costsPaint(); }
+  function cdPick(vmId){
+    const sel = document.getElementById('cdLine'); if(sel) sel.value = vmId;
+    const top = document.getElementById('cdFormTop'); if(top) top.scrollIntoView({ behavior:'smooth', block:'start' });
+    const c = document.getElementById('cdCost'); if(c) c.focus();
+  }
+  function cdSaveCost(){
+    const vmId = document.getElementById('cdLine').value;
+    const vm = costsState.vms.find(x => x.id === vmId);
+    const cost = Number(document.getElementById('cdCost').value);
+    const from = document.getElementById('cdFrom').value;
+    const note = document.getElementById('cdNote').value.trim();
+    if(!vm){ alert('Choose the material and vendor'); return; }
+    if(!cost || cost <= 0){ alert('Enter the cost per piece'); return; }
+    if(!from){ alert('Choose the date this cost starts from'); return; }
+    const past = from < rtToday();
+    const body = `
+      <p style="margin-top:0;"><b>${rtEsc(vm.label)}</b></p>
+      <div class="modal-total" style="text-align:left;">${cdRate(cost)} per piece, from ${fmtDate(from)}</div>
+      <p class="section-note">${past ? 'This date is in the past, so deliveries from that date onward will be valued at this cost. ' : ''}You can reverse it later if it is wrong.</p>`;
+    showConfirmModal('Save this cost?', body, async () => {
+      if(writeInFlight) return; writeInFlight = true;
+      try{
+        const { error } = await sb.rpc('set_material_cost', { p_vendor_material_id: vmId, p_unit_cost: cost, p_effective_from: from, p_note: note || null });
+        if(error){ alert('Could not save: ' + error.message); return; }
+        await renderCosts();
+      } finally { writeInFlight = false; }
+    }, 'Save cost');
+  }
+  // Asks "why?" (required) before a reversal; the row stays on record
+  function cdAskReason(title, infoHtml, fn){
+    showConfirmModal(title, infoHtml + `
+      <label>Why are you reversing it? (required)</label>
+      <input type="text" id="cdReason" maxlength="300" placeholder="e.g. typed the wrong rate">
+      <p class="section-note">It stays on record, marked as reversed. Nothing is deleted.</p>`, async () => {
+      const r = ((document.getElementById('cdReason') || {}).value || '').trim();
+      if(r.length < 3){ alert('Write a short reason'); cdAskReason(title, infoHtml, fn); return; }
+      if(writeInFlight) return; writeInFlight = true;
+      try{ await fn(r); } finally { writeInFlight = false; }
+    }, 'Reverse');
+  }
+  function cdReverseCost(id){
+    const c = costsState.costs.find(x => x.id === id); if(!c) return;
+    const vm = costsState.vms.find(x => x.id === c.vendor_material_id);
+    cdAskReason('Reverse this cost?', `<p style="margin-top:0;"><b>${rtEsc(vm ? vm.label : '')}</b><br>${cdRate(c.unit_cost)} per piece from ${fmtDate(c.effective_from)}</p>`, async reason => {
+      const { error } = await sb.rpc('reverse_material_cost', { p_cost_id: id, p_reason: reason });
+      if(error){ alert('Could not reverse: ' + error.message); return; }
+      await renderCosts();
+    });
+  }
+  function cdSaveDiscount(){
+    const vid = document.getElementById('cdDiscVendor').value;
+    const amt = Number(document.getElementById('cdDiscAmt').value);
+    const date = document.getElementById('cdDiscDate').value;
+    const ref = document.getElementById('cdDiscRef').value.trim();
+    const note = document.getElementById('cdDiscNote').value.trim();
+    if(!vid){ alert('Choose a vendor'); return; }
+    if(!amt || amt <= 0){ alert('Enter the discount amount'); return; }
+    if(!date){ alert('Choose the date of the discount'); return; }
+    if(date > rtToday()){ alert('The date cannot be in the future'); return; }
+    const body = `
+      <p style="margin-top:0;"><b>${rtEsc(vendorName(vid))}</b></p>
+      <div class="modal-total" style="text-align:left;">${cdMoney(amt)} discount on ${fmtDate(date)}</div>
+      ${ref || note ? `<p class="section-note">${rtEsc([ref, note].filter(Boolean).join(' · '))}</p>` : ''}
+      <p class="section-note">You can reverse it later if it is wrong.</p>`;
+    showConfirmModal('Save this discount?', body, async () => {
+      if(writeInFlight) return; writeInFlight = true;
+      try{
+        const { error } = await sb.rpc('post_vendor_discount', { p_vendor_id: vid, p_amount: amt, p_date: date, p_ref: ref || null, p_note: note || null });
+        if(error){ alert('Could not save: ' + error.message); return; }
+        await renderCosts();
+      } finally { writeInFlight = false; }
+    }, 'Save discount');
+  }
+  function cdReverseDiscount(id){
+    const d = costsState.discounts.find(x => x.id === id); if(!d) return;
+    cdAskReason('Reverse this discount?', `<p style="margin-top:0;"><b>${rtEsc(vendorName(d.vendor_id))}</b><br>${cdMoney(d.amount)} on ${fmtDate(d.discount_date)}</p>`, async reason => {
+      const { error } = await sb.rpc('reverse_vendor_discount', { p_discount_id: id, p_reason: reason });
+      if(error){ alert('Could not reverse: ' + error.message); return; }
+      await renderCosts();
+    });
+  }
+
   // ---------- ADMIN TAB ----------
-  let adminData = { vendors:[], materialTypes:[], stockVariants:[], rules:[] };
+  let adminData = { vendors:[], materialTypes:[], stockVariants:[], rules:[], vendorMaterials:[] };
 
   async function loadAdminData(){
     const [{data:v}, {data:m}, {data:r}] = await Promise.all([
@@ -3423,6 +3832,9 @@
     adminData.materialTypes = (m || []).filter(x => x.category === 'materials').sort((a,b) => a.name.localeCompare(b.name));
     adminData.stockVariants = (m || []).filter(x => x.category === 'stock').sort((a,b) => a.name.localeCompare(b.name));
     adminData.rules = r || [];
+    const { data: vm } = await sb.from('vendor_materials').select('*').order('sort_order').order('label');
+    adminData.vendorMaterials = vm || [];
+    refData.vendorMaterials = adminData.vendorMaterials;
   }
 
   async function renderAdmin(){
@@ -3455,6 +3867,21 @@
           <label>Name</label><input type="text" id="newMatName" placeholder="e.g. Box - Large">
           <label>Unit</label><input type="text" id="newMatUnit" placeholder="pcs">
           <button class="btn btn-secondary btn-sm" onclick="addMaterialType()">+ Add Type</button>
+        </div>
+
+        <div class="card2">
+          <h3>Material - Vendor List</h3>
+          <p class="section-note">This is exactly what the boy sees when he logs a Materials delivery (e.g. "Pouch - ALI"). A vendor who supplies two materials gets two lines.</p>
+          <div id="vendorMaterialsList"></div>
+          <h4>Add a Line</h4>
+          <label>Vendor</label>
+          <select id="newVmVendor" onchange="vmSuggestLabel()">${adminData.vendors.filter(v => v.category === 'materials' && v.active !== false).map(v => `<option value="${v.id}">${v.name}</option>`).join('')}</select>
+          <label>Material</label>
+          <select id="newVmMaterial" onchange="vmSuggestLabel()">${adminData.materialTypes.filter(m => m.active !== false).map(m => `<option value="${m.id}">${m.name}</option>`).join('')}</select>
+          <label>Shown to the boy as</label><input type="text" id="newVmLabel" placeholder="e.g. Pouch - ALI">
+          <label>How the boy enters the count</label>
+          <select id="newVmMode"><option value="simple">Plain quantity</option><option value="packets">Packets (first packet count × total packet count)</option></select>
+          <button class="btn btn-secondary btn-sm" onclick="addVendorMaterial()">+ Add Line</button>
         </div>
 
         <div class="card2">
@@ -3498,8 +3925,40 @@
     `;
     renderVendorsList();
     renderMatTypesList();
+    renderVendorMaterialsList();
+    vmSuggestLabel();
     renderStockVariantsList();
     renderRulesList();
+  }
+  function renderVendorMaterialsList(){
+    document.getElementById('vendorMaterialsList').innerHTML = adminData.vendorMaterials.map(vm => `
+      <div class="list-item" style="cursor:default; ${vm.active===false?'opacity:0.5;':''}">
+        <div class="top"><b>${rtEsc(vm.label)}</b><button class="icon-btn" onclick="toggleActive('vendor_materials','${vm.id}',${vm.active===false})">${vm.active===false?'Activate':'Deactivate'}</button></div>
+        <div class="meta">${rtEsc(vendorName(vm.vendor_id))} . ${rtEsc(materialName(vm.material_id))} . ${vm.entry_mode==='packets'?'packets entry':'plain quantity'}${vm.active===false?' . INACTIVE':''}
+          <button class="icon-btn" style="margin-left:6px;" onclick="setVmMode('${vm.id}','${vm.entry_mode==='packets'?'simple':'packets'}')">Switch to ${vm.entry_mode==='packets'?'plain quantity':'packets'}</button></div>
+      </div>`).join('') || '<div class="empty">No lines yet — the boy cannot log a Materials delivery until there is at least one.</div>';
+  }
+  function vmSuggestLabel(){
+    const v = adminData.vendors.find(x => x.id === (document.getElementById('newVmVendor')||{}).value);
+    const m = adminData.materialTypes.find(x => x.id === (document.getElementById('newVmMaterial')||{}).value);
+    const el = document.getElementById('newVmLabel');
+    if(el && v && m) el.value = m.name + ' - ' + v.name.split(' ')[0].toUpperCase();
+  }
+  async function setVmMode(id, mode){
+    const { error } = await sb.from('vendor_materials').update({ entry_mode: mode }).eq('id', id);
+    if(error){ alert('Could not change: ' + error.message); return; }
+    await renderAdmin();
+  }
+  async function addVendorMaterial(){
+    const vendor_id = document.getElementById('newVmVendor').value;
+    const material_id = document.getElementById('newVmMaterial').value;
+    const label = document.getElementById('newVmLabel').value.trim();
+    if(!vendor_id || !material_id){ alert('Choose a vendor and a material'); return; }
+    if(!label){ alert('Enter how it should be shown to the boy'); return; }
+    const next = (adminData.vendorMaterials.reduce((mx, x) => Math.max(mx, x.sort_order || 0), 0)) + 1;
+    const { error } = await sb.from('vendor_materials').insert({ vendor_id, material_id, label, sort_order: next, entry_mode: document.getElementById('newVmMode').value });
+    if(error){ alert(error.message.includes('duplicate') ? 'That vendor and material are already in the list (use Activate if it is switched off).' : 'Could not add: ' + error.message); return; }
+    await renderAdmin();
   }
 
   function renderVendorsList(){
